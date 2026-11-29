@@ -831,10 +831,25 @@ async function selfEnrollSection(courseId, section){
   render();
 }
 
+/* تنظيف كود الكوبون: يشيل الكلمات العربية اللي ممكن الطالب ينسخها مع الكود
+   (مثل "تفعيل الكوبون كود: ABC12345")، والمسافات والرموز الخفية، ويحوّل الأرقام العربية لإنجليزية. */
+function normalizeCouponCode(raw){
+  let s = String(raw == null ? '' : raw);
+  s = s.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '');
+  s = s.replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660));
+  s = s.replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0));
+  s = s.replace(/تفعيل|الكوبون|كوبون|الكود|كود|الرمز|رمز/g, ' ');
+  s = s.replace(/[:：=\-–—]+(?=\s|$)/g, ' ');
+  const tokens = s.split(/\s+/).filter(Boolean);
+  if(!tokens.length) return '';
+  const latin = tokens.filter(t => /[A-Za-z0-9]/.test(t));
+  return (latin.length ? latin.join('') : tokens.join('')).toUpperCase();
+}
+
 /* ---------------- كوبونات بنك الأسئلة ----------------
    تفتح قسمًا (أو كل الأقسام) من مادة أو أكثر داخل بنك الأسئلة فقط، بدون فتح المحاضرات. */
 function findBankCouponByCode(code){
-  const norm = (code||'').trim().toUpperCase();
+  const norm = normalizeCouponCode(code);
   return state.bankCoupons.find(c=>c.code===norm);
 }
 function bankTargetLabel(t){
@@ -844,7 +859,7 @@ function bankTargetLabel(t){
 }
 async function redeemBankCoupon(rawCode){
   if(!state.session || state.session.type !== 'student') return { ok:false, msg:'سجّل الدخول كطالب أولًا لاستخدام كوبون.' };
-  const code = (rawCode||'').trim().toUpperCase();
+  const code = normalizeCouponCode(rawCode);
   if(!code) return { ok:false, msg:'أدخل كود الكوبون.' };
   const phone = state.session.phone;
   let res;
@@ -890,7 +905,7 @@ async function redeemAnyCoupon(rawCode){
 /* عملة العرض بالرسائل (غيّرها إذا لزم) */
 const BUNDLE_CURRENCY = 'دينار';
 async function lookupBundleCoupon(rawCode){
-  const code = (rawCode||'').trim().toUpperCase();
+  const code = normalizeCouponCode(rawCode);
   if(!code || !supabaseClient || !state.session || state.session.type !== 'student') return null;
   try{
     const { data, error } = await supabaseClient.rpc('get_bundle_coupon', { p_code: code });
@@ -903,7 +918,7 @@ function bundleTierFor(tiers, n){
 }
 async function redeemBundleCoupon(rawCode, courseIds){
   if(!state.session || state.session.type !== 'student') return { ok:false, msg:'سجّل الدخول كطالب أولًا لاستخدام كوبون.' };
-  const code = (rawCode||'').trim().toUpperCase();
+  const code = normalizeCouponCode(rawCode);
   const phone = state.session.phone;
   let res;
   try{
@@ -940,7 +955,7 @@ function generateCouponCode(){
   return code;
 }
 function findCouponByCode(code){
-  const norm = (code||'').trim().toUpperCase();
+  const norm = normalizeCouponCode(code);
   return state.coupons.find(c=>c.code===norm);
 }
 function couponUsesLeft(coupon){
@@ -968,7 +983,7 @@ function computeCouponSerial(code, phone, usedAt){
 }
 async function redeemCoupon(rawCode, chosenCourseId){
   if(!state.session || state.session.type !== 'student') return { ok:false, msg:'سجّل الدخول كطالب أولًا لاستخدام كوبون.' };
-  const code = (rawCode||'').trim().toUpperCase();
+  const code = normalizeCouponCode(rawCode);
   if(!code) return { ok:false, msg:'أدخل كود الكوبون.' };
   const phone = state.session.phone;
   let res;
@@ -13684,7 +13699,7 @@ function bindPageEvents(route){
     if(couponForm) couponForm.addEventListener('submit', async (e)=>{
       e.preventDefault();
       const fd = new FormData(e.target);
-      const code = fd.get('couponCode');
+      const code = normalizeCouponCode(fd.get('couponCode'));
       const submitBtn = e.target.querySelector('button[type="submit"]');
       submitBtn.disabled = true;
       const result = await redeemAnyCoupon(code);
