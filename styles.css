@@ -875,3 +875,62 @@
     .library-promo-info{ flex-direction:column; text-align:center; }
     .library-promo-text p{ max-width:none; }
   }
+
+
+/* =========================================================
+   ستايلات الصفحة الرئيسية للمناسبات (Home Themes)
+   تُفعَّل من "تصميم الموقع" بالأدمن، وتؤثر على قسم .hero فقط.
+   لإضافة مناسبة جديدة: أضف قاعدة .hero.ht-<id> بنفس المتغيّرات أدناه،
+   وأضف عنصرًا لها في مصفوفة HOME_THEMES بملف app.js.
+   ========================================================= */
+.hero[class*="ht-"]{
+  background:
+    radial-gradient(ellipse 620px 420px at 88% -8%, var(--ht-glow, rgba(255,255,255,.16)), transparent 60%),
+    radial-gradient(ellipse 500px 500px at 6% 108%, var(--ht-glow2, rgba(255,255,255,.10)), transparent 55%),
+    linear-gradient(165deg, var(--ht-a) 0%, var(--ht-b) 55%, var(--ht-c) 135%);
+}
+.hero[class*="ht-"] h1 em{ color:var(--ht-accent); background:linear-gradient(180deg, transparent 62%, var(--ht-soft) 62%); }
+.hero[class*="ht-"] .uni-dot{ background:var(--ht-accent); box-shadow:0 0 0 4px var(--ht-soft); }
+.hero[class*="ht-"] .hero-card h3{ color:var(--ht-accent); }
+.hero[class*="ht-"] .hero-card{ border-color:var(--ht-border, rgba(255,255,255,.25)); }
+
+.hero.ht-ramadan{ --ht-a:#1d1245; --ht-b:#3a2a78; --ht-c:#c9992e; --ht-accent:#f5d27a; --ht-soft:rgba(245,210,122,.28); --ht-glow:rgba(245,210,122,.22); --ht-glow2:rgba(155,120,255,.22); --ht-border:rgba(245,210,122,.35); }
+.hero.ht-eid{ --ht-a:#0b3d2e; --ht-b:#14684c; --ht-c:#d4a63a; --ht-accent:#f3dc8d; --ht-soft:rgba(243,220,141,.28); --ht-glow:rgba(243,220,141,.2); --ht-glow2:rgba(80,200,150,.2); --ht-border:rgba(243,220,141,.35); }
+.hero.ht-independence{ --ht-a:#0c0c0c; --ht-b:#1b5e3a; --ht-c:#c1272d; --ht-accent:#ffd9d6; --ht-soft:rgba(193,39,45,.45); --ht-glow:rgba(255,255,255,.14); --ht-glow2:rgba(193,39,45,.3); --ht-border:rgba(255,255,255,.3); }
+.hero.ht-exams{ --ht-a:#3b1d08; --ht-b:#8a4a12; --ht-c:#f2994a; --ht-accent:#ffd9a8; --ht-soft:rgba(255,217,168,.28); --ht-glow:rgba(255,200,120,.22); --ht-glow2:rgba(242,153,74,.2); }
+.hero.ht-graduation{ --ht-a:#0a1a33; --ht-b:#1c3560; --ht-c:#d8b04a; --ht-accent:#f3d98a; --ht-soft:rgba(243,217,138,.28); --ht-glow:rgba(243,217,138,.2); --ht-glow2:rgba(80,120,220,.22); --ht-border:rgba(243,217,138,.35); }
+.hero.ht-newyear{ --ht-a:#080c1f; --ht-b:#1a2250; --ht-c:#a9b4d6; --ht-accent:#e3e9ff; --ht-soft:rgba(227,233,255,.25); --ht-glow:rgba(227,233,255,.18); --ht-glow2:rgba(120,140,255,.2); }
+.hero.ht-newsemester{ --ht-a:#063b3f; --ht-b:#0f6b73; --ht-c:#7fd1a4; --ht-accent:#c9f3dc; --ht-soft:rgba(201,243,220,.28); --ht-glow:rgba(201,243,220,.2); --ht-glow2:rgba(60,200,180,.2); }
+
+/* زخارف عائمة */
+.ht-decor{ position:absolute; inset:0; z-index:1; pointer-events:none; overflow:hidden; }
+.ht-decor span{ position:absolute; opacity:.22; filter:saturate(.9); animation:htFloat 7s ease-in-out infinite; user-select:none; }
+@keyframes htFloat{ 0%,100%{ transform:translateY(0) rotate(-4deg); } 50%{ transform:translateY(-14px) rotate(4deg); } }
+
+/* شريط التهنئة */
+.ht-ribbon-wrap{ position:relative; z-index:2; max-width:var(--content-width); margin:0 auto 26px; display:flex; justify-content:flex-start; }
+.ht-ribbon{ display:inline-flex; align-items:center; gap:12px; flex-wrap:wrap; padding:8px 18px; border-radius:999px; background:rgba(255,255,255,.12); border:1px solid var(--ht-border, rgba(255,255,255,.3)); backdrop-filter:blur(8px); font-weight:700; font-size:14px; color:#fff; animation:heroRise .6s var(--ease) both; }
+.ht-ribbon-btn{ background:rgba(255,255,255,.18); border:1px solid rgba(255,255,255,.4); color:#fff; padding:3px 11px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit; }
+.ht-ribbon-btn:hover{ background:#fff; color:var(--ink); }
+@media (max-width:900px){ .ht-ribbon-wrap{ justify-content:center; } .ht-decor span{ opacity:.14; } }
+@media (prefers-reduced-motion:reduce){ .ht-decor span{ animation:none; } }
+
+/* نافذة اختيار الستايل بالأدمن */
+.ht-picker{ display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+.ht-pick{ position:relative; display:flex; flex-direction:column; gap:4px; padding:10px; border:1.5px solid var(--border); border-radius:14px; cursor:pointer; background:var(--card); transition:.2s; }
+.ht-pick:hover{ border-color:var(--teal); }
+.ht-pick.active{ border-color:var(--teal); box-shadow:0 0 0 3px var(--teal-light); }
+.ht-pick input{ position:absolute; opacity:0; pointer-events:none; }
+.ht-pick-swatch{ height:46px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:22px; }
+.ht-pick-name{ font-weight:800; font-size:13.5px; color:var(--ink); }
+.ht-pick-name small{ color:var(--muted); font-weight:600; font-size:11px; }
+.ht-pick-desc{ font-size:12px; color:var(--muted); line-height:1.5; }
+body.dark .ht-pick-name{ color:var(--text); }
+
+/* شريط معاينة الستايل (مشرف فقط) */
+.theme-preview-bar{ position:fixed; bottom:18px; left:50%; transform:translateX(-50%); z-index:9500; display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:center; max-width:calc(100vw - 24px); padding:10px 14px; border-radius:18px; background:var(--navy); color:#fff; box-shadow:var(--shadow-lg); border:1px solid rgba(255,255,255,.25); font-size:13.5px; }
+.tpb-label b{ font-weight:800; }
+.tpb-btn{ border:1.5px solid rgba(255,255,255,.55); background:transparent; color:#fff; padding:7px 14px; border-radius:999px; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; white-space:nowrap; }
+.tpb-btn:hover{ background:#fff; color:var(--ink); }
+.tpb-btn.solid{ background:#fff; color:var(--ink); }
+.tpb-btn.solid:hover{ background:var(--teal-light); }
