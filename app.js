@@ -1648,8 +1648,8 @@ function courseSubscribeActionHtml(c, isAdmin){
 }
 
 /* ---------------- Quiz wizard state ---------------- */
-let quiz = { step:'setup', university:null, major:null, courseId:null, selectedLectures:null, count:10, nature:'both', mode:'study', pool:[], idx:0, answers:{}, revealed:{}, revealedWritten:{}, flagged:{} };
-function resetQuiz(){ quiz = { step:'setup', university:null, major:null, courseId:null, selectedLectures:null, count:10, nature:'both', mode:'study', pool:[], idx:0, answers:{}, revealed:{}, revealedWritten:{}, flagged:{} }; }
+let quiz = { step:'setup', university:null, major:null, courseId:null, selectedLectures:null, count:10, nature:'both', mode:'study', pool:[], idx:0, answers:{}, revealed:{}, revealedWritten:{}, flagged:{}, stats:{} };
+function resetQuiz(){ quiz = { step:'setup', university:null, major:null, courseId:null, selectedLectures:null, count:10, nature:'both', mode:'study', pool:[], idx:0, answers:{}, revealed:{}, revealedWritten:{}, flagged:{}, stats:{} }; }
 
 /* ---------------- Router ---------------- */
 function currentRoute(){
@@ -3289,6 +3289,11 @@ function injectBankQuestionStyles(){
       background: color-mix(in srgb, var(--teal) 12%, var(--card));
       font-weight: 800;
     }
+    .q-opt-badge{ position:relative; overflow:hidden; isolation:isolate; }
+    .q-opt-badge .opt-bar{ position:absolute; inset:0 auto 0 0; width:var(--p); background:currentColor; opacity:.08; z-index:-1; pointer-events:none; }
+    .q-opt-badge.correct .opt-bar{ background:var(--good); opacity:.18; }
+    .q-opt-badge.wrong .opt-bar{ background:var(--danger); opacity:.18; }
+    .q-opt-badge .opt-pct{ margin-inline-start:auto; font-weight:800; font-size:13px; color:var(--muted); }
   `;
   document.head.appendChild(style);
 }
@@ -3655,6 +3660,32 @@ function isQuestionAnswered(q){
   return a !== undefined;
 }
 
+const STATS_MIN = 1;
+async function fetchQuestionStats(q, choice){
+  quiz.stats = quiz.stats || {};
+  if(quiz.stats[q.id] !== undefined) return;
+  quiz.stats[q.id] = null;
+  try{
+    const { data, error } = await supabaseClient.rpc('record_answer', { p_question: String(q.id), p_choice: choice });
+    if(error || !data){ delete quiz.stats[q.id]; return; }
+    quiz.stats[q.id] = data;
+  }catch(e){ delete quiz.stats[q.id]; return; }
+  if(quiz.step === 'running' && quiz.pool[quiz.idx] === q) render();
+}
+function optionPercent(q, i){
+  const st = quiz.stats && quiz.stats[q.id];
+  if(!st || !st.total || st.total < STATS_MIN) return null;
+  return Math.round(((st.counts && st.counts[i]) || 0) / st.total * 100);
+}
+function optionBarHtml(q, i){
+  const p = optionPercent(q, i);
+  return p === null ? '' : `<span class="opt-bar" style="--p:${p}%"></span>`;
+}
+function optionPctHtml(q, i){
+  const p = optionPercent(q, i);
+  return p === null ? '' : `<span class="opt-pct">${p}%</span>`;
+}
+
 function pageBankRunning(){
   const q = quiz.pool[quiz.idx];
   const total = quiz.pool.length;
@@ -3677,7 +3708,7 @@ function pageBankRunning(){
       } else if(answered === i){
         cls += ' selected';
       }
-      return `<button type="button" class="${cls} i18n-skip" data-answer="${i}" dir="ltr" ${revealed ? 'disabled' : ''}>${quizOptionBadgeHtml(i, opt)}</button>`;
+      return `<button type="button" class="${cls} i18n-skip" data-answer="${i}" dir="ltr" ${revealed ? 'disabled' : ''}>${revealed ? optionBarHtml(q,i) : ''}${quizOptionBadgeHtml(i, opt)}${revealed ? optionPctHtml(q,i) : ''}</button>`;
     }).join('');
     bodyHtml = `<div class="quiz-options i18n-skip" dir="ltr">${optionsHtml}</div>`;
   } else if(type === 'written'){
@@ -3705,6 +3736,9 @@ function pageBankRunning(){
   }
 
   const isLast = quiz.idx === total - 1;
+  const st = revealed && type === 'mcq' && quiz.stats && quiz.stats[q.id];
+  const statNote = (st && st.total >= STATS_MIN)
+    ? `<p class="hint" style="margin:8px 0 0;">👥 ${st.total} طالب جاوبوا هذا السؤال${(answered !== q.correctIndex && st.counts && st.counts[answered]) ? ` — ${Math.round(st.counts[answered]/st.total*100)}% اختاروا نفس إجابتك` : ''}</p>` : '';
   quiz.flagged = quiz.flagged || {};
   const answeredCount = quiz.pool.filter(isQuestionAnswered).length;
   const flaggedCount = quiz.pool.filter(x => quiz.flagged[x.id]).length;
@@ -3741,6 +3775,7 @@ function pageBankRunning(){
         </div>
         <div class="quiz-q-text i18n-skip" dir="ltr" style="text-align:left;">${renderRichContent(q.question)}</div>
         ${bodyHtml}
+        ${statNote}
         ${revealed && q.explanation ? explainBoxHtml(renderRichContent(q.explanation)) : ''}
         <div class="wizard-nav">
           <button class="btn small" id="quizPrevBtn" ${quiz.idx === 0 ? 'disabled' : ''}>→ السابق</button>
@@ -13670,6 +13705,7 @@ function bindPageEvents(route){
           btn.addEventListener('click', ()=>{
             if(quiz.answers[q.id] !== undefined && quiz.mode === 'study') return;
             quiz.answers[q.id] = Number(btn.dataset.answer);
+            if(quiz.mode === 'study') fetchQuestionStats(q, quiz.answers[q.id]);
             render();
           });
         });
@@ -14081,7 +14117,7 @@ function startQuiz(){
   pool = pool.filter(q => !q.lectureId || (isLectureIncluded(q.lectureId) && isLectureAccessibleForBank(q.lectureId)));
   pool = shuffleArr(pool);
   if(quiz.count) pool = pool.slice(0, quiz.count);
-  quiz.pool = pool; quiz.idx = 0; quiz.answers = {}; quiz.revealed = {}; quiz.revealedWritten = {}; quiz.flagged = {};
+  quiz.pool = pool; quiz.idx = 0; quiz.answers = {}; quiz.revealed = {}; quiz.revealedWritten = {}; quiz.flagged = {}; quiz.stats = {};
   quiz.step = pool.length ? 'running' : 'no-questions';
   render().then(()=> scrollToQuizTop());
 }
