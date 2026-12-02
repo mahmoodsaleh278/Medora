@@ -1805,12 +1805,12 @@ function renderNavState(){
         <a href="/admin-feedback" class="btn small" style="border-color:#fff;color:#fff;">💬 الفيدباك</a>
         <a href="/admin-squad" class="btn small" style="border-color:#fff;color:#fff;">⚔️ Squad Challenge</a>
         <a href="/store" class="btn small" style="border-color:#fff;color:#fff;">🛍️ المتجر</a>
-        <button class="btn small" style="border-color:#fff;color:#fff;" id="bannerDesignBtn">🎨 تصميم الموقع</button>
+        <button class="btn small" style="border-color:#fff;color:#fff;" id="bannerDesignBtn">🎨 تصميم الموقع${getHomeTheme() ? ' · ' + getHomeTheme().emoji + ' ' + getHomeTheme().name : ''}</button>
         <button class="btn small" style="border-color:#fff;color:#fff;" id="bannerLogout">تسجيل الخروج</button>
       </div>`;
     document.getElementById('bannerDesignBtn').addEventListener('click', modalEditDesign);
     document.getElementById('bannerLogout').addEventListener('click', logout);
-  } else { bannerWrap.innerHTML = ''; }
+  } else { bannerWrap.innerHTML = ''; state.homeThemePreview = null; removeThemePreviewBar(); }
 }
 
 async function logout(){
@@ -1970,7 +1970,79 @@ function editBtn(key){
    اللون الأساسي (وتُشتق منه درجاته الفاتحة/الغامقة تلقائيًا)، عرض المحتوى،
    وحجم الخط الافتراضي لكل زوار المنصة. تُخزَّن بشكل مشترك (Supabase) بحيث
    يراها كل مستخدم بنفس الشكل الذي يضبطه المشرف. */
-const DESIGN_DEFAULTS = { color:'#177a8c', width:1180, fontScale:'medium', libraryEnabled:true };
+const DESIGN_DEFAULTS = { color:'#177a8c', width:1180, fontScale:'medium', libraryEnabled:true, homeTheme:'official', homeThemeTexts:{} };
+
+/* =========================================================
+   ستايلات الصفحة الرئيسية (المناسبات)
+   - 'official' هو التصميم الرسمي الحالي ولا يتغيّر أبدًا.
+   - باقي الستايلات مناسبات يفعّلها المشرف ويلغيها من "🎨 تصميم الموقع".
+   - الألوان والزخارف الفعلية في styles.css تحت الأصناف .hero.ht-<id>
+   - swatch هنا فقط لعرض معاينة الألوان داخل نافذة المشرف.
+   - الستايل يؤثر على قسم الهيرو بالصفحة الرئيسية فقط، وباقي الموقع ثابت.
+   ========================================================= */
+const HOME_THEMES = [
+  { id:'official', name:'الرسمي', emoji:'🏛️', desc:'التصميم الأساسي للمنصة', swatch:['#0a2036','#153b60','#0f7a8c'] },
+  { id:'ramadan', name:'رمضان', emoji:'🌙', desc:'أجواء رمضانية بنفسجي وذهبي', swatch:['#1d1245','#3a2a78','#c9992e'],
+    decor:['🌙','✨','🏮','⭐','🏮','✨'],
+    greeting:'رمضان كريم 🌙 كل عام وأنتم بخير',
+    title:'رمضان كريم.. ورحلتك الأكاديمية <em>مستمرة</em>',
+    lead:'شهر مبارك على طلابنا وأهلهم. في MEDORA ننظّم لك وقتك بين العبادة والدراسة بدورات ومحاضرات وبنك أسئلة تعينك على تحقيق أهدافك.' },
+  { id:'eid', name:'العيد', emoji:'🎉', desc:'عيد الفطر وعيد الأضحى — أخضر وذهبي', swatch:['#0b3d2e','#14684c','#d4a63a'],
+    decor:['🎉','🌙','✨','🎊','⭐','✨'],
+    greeting:'عيد مبارك 🎉 تقبّل الله طاعاتكم',
+    title:'كل عام وأنتم بخير.. <em>عيد مبارك</em>',
+    lead:'يسعد فريق MEDORA أن يهنّئ طلابنا وأهاليهم بالعيد، ونتمنى لكم أيامًا مليئة بالفرح والراحة قبل العودة بهمّة جديدة.' },
+  { id:'independence', name:'يوم الاستقلال', emoji:'🇯🇴', desc:'ألوان العلم الأردني — أسود وأحمر وأخضر', swatch:['#0c0c0c','#1b5e3a','#c1272d'],
+    decor:['🇯🇴','⭐','🇯🇴','✨','⭐','🇯🇴'],
+    greeting:'كل عام والأردن بخير 🇯🇴 عيد الاستقلال',
+    title:'عاش الأردن.. بعلمنا وعلمكم <em>نبني المستقبل</em>',
+    lead:'بمناسبة عيد الاستقلال، نهنّئ الوطن وقيادته وأبناءه، ونفخر بكل طالب وطالبة يساهمون في بناء قطاع صحي أقوى.' },
+  { id:'exams', name:'موسم الامتحانات', emoji:'📝', desc:'ألوان دافئة محفّزة للتركيز', swatch:['#3b1d08','#8a4a12','#f2994a'],
+    decor:['📝','📚','⏰','✨','📖','🎯'],
+    greeting:'موسم الامتحانات 📝 بالتوفيق للجميع',
+    title:'وقت التركيز.. استعد <em>للامتحانات</em> بثقة',
+    lead:'راجع بنك الأسئلة، وركّز على المحاضرات المهمة، وخلّي MEDORA رفيقك في هالفترة. بالتوفيق لكل طالب وطالبة.' },
+  { id:'graduation', name:'التخرج', emoji:'🎓', desc:'كحلي وذهبي احتفالي', swatch:['#0a1a33','#1c3560','#d8b04a'],
+    decor:['🎓','✨','🏅','⭐','🎓','✨'],
+    greeting:'مبروك التخرج 🎓 ألف مبروك لخريجينا',
+    title:'ألف مبروك للخريجين.. <em>بداية الطريق</em> فقط',
+    lead:'نبارك لخريجي وخريجات التمريض وطب الأسنان، ونتمنى لهم مسيرة مهنية مليئة بالنجاح والعطاء في خدمة المجتمع.' },
+  { id:'newyear', name:'رأس السنة', emoji:'🎆', desc:'ليلي مع لمسات فضية وذهبية', swatch:['#080c1f','#1a2250','#a9b4d6'],
+    decor:['🎆','✨','🎇','⭐','🎆','✨'],
+    greeting:'سنة جديدة سعيدة 🎆 Happy New Year',
+    title:'سنة جديدة.. وأهداف أكاديمية <em>أكبر</em>',
+    lead:'كل عام وأنتم بخير! نبدأ العام الجديد بطاقة متجددة ودورات ومحاضرات وبنك أسئلة يدعمون طريقك نحو التفوق.' },
+  { id:'newsemester', name:'بداية الفصل', emoji:'🌱', desc:'أخضر وأزرق منعش لبداية جديدة', swatch:['#063b3f','#0f6b73','#7fd1a4'],
+    decor:['🌱','📚','✨','🎒','⭐','📖'],
+    greeting:'فصل دراسي جديد 🌱 بداية موفقة',
+    title:'فصل جديد.. <em>انطلاقة قوية</em> من اليوم الأول',
+    lead:'سجّل في دوراتك مبكرًا ونظّم جدولك مع MEDORA، وابدأ الفصل وأنت مستعد بكل ما تحتاجه من شرح ومحاضرات وأسئلة.' }
+];
+function getHomeTheme(){
+  /* وضع المعاينة: يظهر للمشرف فقط وبذاكرة الصفحة (غير محفوظ) إلى أن يعتمده */
+  const pv = (state.homeThemePreview && isAdminSession()) ? state.homeThemePreview : null;
+  const id = pv ? pv.id : designVal('homeTheme');
+  if(!id || id === 'official') return null;
+  return HOME_THEMES.find(t=>t.id===id) || null;
+}
+function homeThemeFormat(txt){ return escapeHtml(txt).replace(/\*([^*]+)\*/g, '<em>$1</em>'); }
+function homeThemeText(theme, field){
+  const pv = (state.homeThemePreview && isAdminSession()) ? state.homeThemePreview : null;
+  const all = (pv ? pv.texts : designVal('homeThemeTexts')) || {};
+  const custom = all[theme.id] && typeof all[theme.id][field] === 'string' ? all[theme.id][field].trim() : '';
+  if(custom) return homeThemeFormat(custom);
+  return field === 'greeting' ? escapeHtml(theme.greeting) : theme[field];
+}
+function homeThemeDecorHtml(theme){
+  if(!theme.decor || !theme.decor.length) return '';
+  const tops = [10, 64, 22, 72, 12, 56];
+  const n = theme.decor.length;
+  return '<div class="ht-decor" aria-hidden="true">' + theme.decor.map((e,i)=>{
+    const left = Math.round(((i + 0.5) / n) * 100);
+    const size = 22 + (i % 3) * 10;
+    return `<span style="left:${left}%; top:${tops[i % tops.length]}%; font-size:${size}px; animation-delay:${(i*0.7).toFixed(1)}s;">${e}</span>`;
+  }).join('') + '</div>';
+}
 const DESIGN_FONT_SCALE_MAP = { small:0.92, medium:1, large:1.14 };
 function clampNum(n, min, max){ return Math.min(max, Math.max(min, n)); }
 function shadeHexColor(hex, percent){
@@ -1996,7 +2068,10 @@ function applyDesignVars(design){
 }
 function modalEditDesign(){
   if(!isAdminSession()) return;
-  const d = Object.assign({}, DESIGN_DEFAULTS, state.design||{});
+  const pvDraft = state.homeThemePreview || null;
+  const d = Object.assign({}, DESIGN_DEFAULTS, state.design||{}, pvDraft ? pvDraft.other : {});
+  if(pvDraft){ d.homeTheme = pvDraft.id; d.homeThemeTexts = pvDraft.texts; }
+  const selTheme = HOME_THEMES.some(t=>t.id===d.homeTheme) ? d.homeTheme : 'official';
   openModal(`
     <h3>🎨 تصميم الموقع</h3>
     <p style="color:var(--muted); font-size:13.5px; margin-bottom:16px;">هذه الإعدادات تنطبق على كل زوار المنصة.</p>
@@ -2024,17 +2099,112 @@ function modalEditDesign(){
         </label>
         <p style="color:var(--muted); font-size:12.5px; margin-top:4px;">عند إلغاء التفعيل، تختفي المكتبة من الفوتر والصفحة الرئيسية ولا يقدر أي طالب أو زائر يدخلها، وتبقى متاحة للمشرف فقط لإدارتها.</p>
       </div>
-      <div class="modal-actions"><button type="button" class="btn small" id="cancelModal">إلغاء</button><button type="submit" class="btn teal solid small">حفظ</button></div>
-    </form>`);
-  document.getElementById('cancelModal').addEventListener('click', closeModal);
+      <div class="field">
+        <label>🎭 ستايل الصفحة الرئيسية</label>
+        <p style="color:var(--muted); font-size:12.5px; margin-bottom:10px;">اختر ستايل المناسبة لتفعيله على الصفحة الرئيسية، وارجع لـ"الرسمي" متى ما بدك لإلغائه. باقي صفحات الموقع ما بتتأثر.</p>
+        <div class="ht-picker" id="htPicker">
+          ${HOME_THEMES.map(t=>`
+            <label class="ht-pick ${selTheme===t.id?'active':''}" data-theme="${t.id}">
+              <input type="radio" name="homeTheme" value="${t.id}" ${selTheme===t.id?'checked':''}>
+              <span class="ht-pick-swatch" style="background:linear-gradient(135deg, ${t.swatch[0]}, ${t.swatch[1]} 55%, ${t.swatch[2]});"><span>${t.emoji}</span></span>
+              <span class="ht-pick-name">${t.name}${t.id==='official' ? ' <small>(الحالي)</small>' : ''}</span>
+              <span class="ht-pick-desc">${t.desc}</span>
+            </label>`).join('')}
+        </div>
+      </div>
+      <div class="field" id="htTextsBox" style="display:${selTheme==='official'?'none':'block'};">
+        <label>نصوص الستايل (اختياري — اتركها فاضية لاستخدام النص الجاهز)</label>
+        <input type="text" id="htGreeting" placeholder="رسالة التهنئة (الشريط العلوي)" style="margin-bottom:8px;">
+        <input type="text" id="htTitle" placeholder="العنوان الرئيسي" style="margin-bottom:8px;">
+        <textarea id="htLead" rows="3" placeholder="الوصف تحت العنوان"></textarea>
+        <p style="color:var(--muted); font-size:12.5px; margin-top:4px;">لتلوين كلمة بالعنوان حطها بين نجمتين، مثال: <b>رمضان *كريم*</b></p>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn small" id="cancelModal">إلغاء</button><button type="button" class="btn small" id="previewThemeBtn">👁️ معاينة قبل الحفظ</button><button type="submit" class="btn teal solid small">حفظ</button></div>
+    </form>`, true);
+  /* منطق اختيار الستايل: نحتفظ بالنصوص المخصّصة لكل ستايل بنسخة مؤقتة لحين الحفظ */
+  const htTexts = JSON.parse(JSON.stringify(d.homeThemeTexts || {}));
+  let htCurrent = selTheme;
+  const htG = document.getElementById('htGreeting'), htT = document.getElementById('htTitle'), htL = document.getElementById('htLead');
+  const htStash = ()=>{
+    if(htCurrent === 'official') return;
+    const o = { greeting: htG.value.trim(), title: htT.value.trim(), lead: htL.value.trim() };
+    if(o.greeting || o.title || o.lead) htTexts[htCurrent] = o; else delete htTexts[htCurrent];
+  };
+  const htLoad = ()=>{
+    const o = htTexts[htCurrent] || {};
+    htG.value = o.greeting || ''; htT.value = o.title || ''; htL.value = o.lead || '';
+    const th = HOME_THEMES.find(t=>t.id===htCurrent);
+    if(th && th.id !== 'official'){
+      htG.placeholder = th.greeting;
+      htT.placeholder = th.title.replace(/<\/?em>/g, '*');
+      htL.placeholder = th.lead;
+    }
+    document.getElementById('htTextsBox').style.display = htCurrent === 'official' ? 'none' : 'block';
+  };
+  htLoad();
+  document.querySelectorAll('#htPicker input[name="homeTheme"]').forEach(r=>{
+    r.addEventListener('change', ()=>{
+      htStash();
+      htCurrent = r.value;
+      document.querySelectorAll('#htPicker .ht-pick').forEach(el=> el.classList.toggle('active', el.dataset.theme === htCurrent));
+      htLoad();
+    });
+  });
+  document.getElementById('cancelModal').addEventListener('click', ()=>{
+    if(state.homeThemePreview){ exitThemePreview(); } else closeModal();
+  });
+  document.getElementById('previewThemeBtn').addEventListener('click', ()=>{
+    const fd = new FormData(document.getElementById('designEditForm'));
+    htStash();
+    state.homeThemePreview = {
+      id: fd.get('homeTheme') || 'official',
+      texts: JSON.parse(JSON.stringify(htTexts)),
+      other: { color: fd.get('color'), width: parseInt(fd.get('width'),10) || 1180, fontScale: fd.get('fontScale') || 'medium', libraryEnabled: fd.get('libraryEnabled') === 'on' }
+    };
+    closeModal();
+    navigate('home'); render();
+    showThemePreviewBar();
+    window.scrollTo({ top:0, behavior:'smooth' });
+  });
   document.getElementById('designEditForm').addEventListener('submit', async (e)=>{
     e.preventDefault();
     const fd = new FormData(e.target);
-    state.design = { color: fd.get('color'), width: parseInt(fd.get('width'),10) || 1180, fontScale: fd.get('fontScale') || 'medium', libraryEnabled: fd.get('libraryEnabled') === 'on' };
+    htStash();
+    state.design = Object.assign({}, state.design, {
+      color: fd.get('color'), width: parseInt(fd.get('width'),10) || 1180, fontScale: fd.get('fontScale') || 'medium', libraryEnabled: fd.get('libraryEnabled') === 'on',
+      homeTheme: fd.get('homeTheme') || 'official', homeThemeTexts: htTexts
+    });
     await setData('design', state.design, true);
     applyDesignVars(state.design);
+    state.homeThemePreview = null; removeThemePreviewBar();
     closeModal(); render();
   });
+}
+/* ---- شريط المعاينة العائم (مشرف فقط) ---- */
+function removeThemePreviewBar(){ const b = document.getElementById('themePreviewBar'); if(b) b.remove(); }
+function showThemePreviewBar(){
+  removeThemePreviewBar();
+  const pv = state.homeThemePreview; if(!pv) return;
+  const th = HOME_THEMES.find(t=>t.id===pv.id);
+  const bar = document.createElement('div');
+  bar.id = 'themePreviewBar'; bar.className = 'theme-preview-bar'; bar.setAttribute('translate','no');
+  bar.innerHTML = `<span class="tpb-label">👁️ معاينة: <b>${th ? th.emoji + ' ' + th.name : ''}</b> — لا يراها الزوار حتى تعتمدها</span>
+    <button type="button" class="tpb-btn solid" id="tpbCommit">✅ اعتماد وحفظ</button>
+    <button type="button" class="tpb-btn" id="tpbEdit">✏️ رجوع للتعديل</button>
+    <button type="button" class="tpb-btn" id="tpbCancel">✖ إلغاء المعاينة</button>`;
+  document.body.appendChild(bar);
+  document.getElementById('tpbCommit').addEventListener('click', async ()=>{
+    const pvNow = state.homeThemePreview; if(!pvNow) return;
+    state.design = Object.assign({}, state.design, pvNow.other, { homeTheme: pvNow.id, homeThemeTexts: pvNow.texts });
+    await setData('design', state.design, true);
+    applyDesignVars(state.design);
+    state.homeThemePreview = null; removeThemePreviewBar(); render();
+  });
+  document.getElementById('tpbEdit').addEventListener('click', ()=> modalEditDesign());
+  document.getElementById('tpbCancel').addEventListener('click', exitThemePreview);
+}
+function exitThemePreview(){
+  state.homeThemePreview = null; removeThemePreviewBar(); closeModal(); render();
 }
 /* الحقول التالية روابط (URL) وليست نصًا معروضًا، فتُحرَّر كحقل نص عادي بلا تلوين */
 const CONTENT_URL_KEYS = new Set(['app_ios_url','app_android_url']);
@@ -2161,12 +2331,18 @@ function modalDownloadApp(){
    ========================================================= */
 function pageHome(){
   const uniRows = UNIVERSITIES.map(u => `<div class="uni-row"><div class="uni-dot"></div><div><span class="uni-name">${u.name}</span><span class="uni-loc">${u.loc}</span></div></div>`).join('');
+  const ht = getHomeTheme();   // null = التصميم الرسمي
+  const heroTitleHtml = ht ? homeThemeText(ht,'title') : `${cval('hero_title')}${editBtn('hero_title')}`;
+  const heroLeadHtml = ht ? homeThemeText(ht,'lead') : `${cval('hero_lead')}${editBtn('hero_lead')}`;
+  const themeRibbon = ht ? `<div class="ht-ribbon-wrap"><div class="ht-ribbon"><span>${homeThemeText(ht,'greeting')}</span>${isAdminSession() ? '<button type="button" class="ht-ribbon-btn" onclick="modalEditDesign()">⚙️ تغيير الستايل</button>' : ''}</div></div>` : '';
   return `
-  <section class="hero">
+  <section class="hero${ht ? ' ht-'+ht.id : ''}">
+    ${ht ? homeThemeDecorHtml(ht) : ''}
+    ${themeRibbon}
     <div class="hero-inner">
       <div>
-        <h1>${cval('hero_title')}${editBtn('hero_title')}</h1>
-        <p class="lead">${cval('hero_lead')}${editBtn('hero_lead')}</p>
+        <h1>${heroTitleHtml}</h1>
+        <p class="lead">${heroLeadHtml}</p>
         <div class="hero-actions">
           <a href="/courses" class="btn solid">تصفّح الدورات</a>
           <a href="/bank" class="btn" id="heroBankLink">بنك الأسئلة</a>
