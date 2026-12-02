@@ -985,3 +985,98 @@ body.dark .ht-pick-name{ color:var(--text); }
 .tpb-btn:hover{ background:#fff; color:var(--ink); }
 .tpb-btn.solid{ background:#fff; color:var(--ink); }
 .tpb-btn.solid:hover{ background:var(--teal-light); }
+
+/* =========================================================
+   قلعة الكرك (karak) — صورة خلفية + لوحة زجاجية + شريط جامعات عائم
+   الصور على Supabase (bucket: assets): karak-bg.jpg (كمبيوتر) و karak-bg-m.jpg (موبايل)
+   التخطيط: اللوحة على يسار الصورة (بعيدًا عن القلعة) بالشاشات الكبيرة، وبالنص بالموبايل.
+   شريط الجامعات (.hero-card) يطفو على حافة الهيرو السفلية ويتحول لشريط أفقي قابل للسحب بالموبايل.
+   ========================================================= */
+.hero.ht-karak{
+  --ht-ink:#0a2036; --ht-ink2:#24425f; --ht-gold:#c9992e; --ht-red:#c8102e;
+  --ht-accent:#c8102e; --ht-soft:rgba(200,16,46,.13); --ht-border:rgba(255,255,255,.85);
+  background:
+    url('https://mihbguavqplpwaabwbbu.supabase.co/storage/v1/object/public/assets/karak-bg.jpg') 74% 100% / cover no-repeat,
+    linear-gradient(180deg, #2190ea 0%, #dae5fb 100%);
+  color:var(--ht-ink);
+  overflow:visible;
+  padding:clamp(40px,6vw,72px) 24px clamp(190px,30vw,330px);
+}
+.hero.ht-karak::after{ background-image:none; }
+.hero.ht-karak .hero-inner{ position:static; display:block; max-width:var(--content-width); }
+
+/* اللوحة الزجاجية (العمود الأول داخل hero-inner) */
+.hero.ht-karak .hero-inner > div:first-child{
+  position:relative; z-index:2; display:flex; flex-direction:column; align-items:center; text-align:center;
+  width:min(100%,560px); margin-inline-start:auto; padding:clamp(22px,3.4vw,38px) clamp(20px,3vw,36px);
+  background:rgba(255,255,255,.58); border:1px solid rgba(255,255,255,.88); border-radius:26px;
+  backdrop-filter:blur(16px) saturate(1.25); -webkit-backdrop-filter:blur(16px) saturate(1.25);
+  box-shadow:0 24px 60px rgba(10,32,54,.20);
+}
+.hero.ht-karak .ht-display{ order:-1; margin:0 0 6px; justify-content:center; width:100%; }
+.hero.ht-karak .ht-display span{ color:var(--ht-red); text-shadow:none; font-size:clamp(34px,5vw,52px); }
+.hero.ht-karak h1{ color:var(--ht-ink); text-shadow:none; font-size:clamp(24px,3.4vw,34px); margin-bottom:12px; }
+.hero.ht-karak h1 em{ color:var(--ht-accent); }
+.hero.ht-karak p.lead{ color:var(--ht-ink2); font-size:clamp(15px,1.6vw,17px); font-weight:600; margin:0 auto 22px; text-shadow:none; }
+.hero.ht-karak .hero-actions{ justify-content:center; }
+.hero.ht-karak .btn,
+body.dark .hero.ht-karak .btn{ border-color:var(--ht-ink); color:var(--ht-ink); background:transparent; }
+.hero.ht-karak .btn:hover,
+body.dark .hero.ht-karak .btn:hover{ background:var(--ht-ink); color:#fff; }
+.hero.ht-karak .btn.solid,
+body.dark .hero.ht-karak .btn.solid{ background:var(--ht-red); border-color:var(--ht-red); color:#fff; box-shadow:0 10px 26px rgba(200,16,46,.32); }
+.hero.ht-karak .btn.solid:hover,
+body.dark .hero.ht-karak .btn.solid:hover{ background:#a30d25; border-color:#a30d25; color:#fff; }
+
+/* شريط الجامعات العائم على حافة الهيرو */
+.hero.ht-karak .hero-card{
+  position:absolute; z-index:3; bottom:0; inset-inline:0; margin-inline:auto; transform:translateY(50%);
+  width:min(calc(100% - 32px), var(--content-width));
+  display:flex; align-items:stretch; gap:6px; padding:10px 14px; border-radius:22px;
+  background:rgba(255,255,255,.82); border:1px solid rgba(255,255,255,.9);
+  backdrop-filter:blur(18px) saturate(1.2); -webkit-backdrop-filter:blur(18px) saturate(1.2);
+  box-shadow:0 18px 44px rgba(10,32,54,.20); animation:none;
+}
+.hero.ht-karak .hero-card h3{ flex:0 0 auto; align-self:center; margin:0; padding-inline:8px 14px; font-size:13px; line-height:1.5; max-width:150px; color:var(--ht-ink); border-inline-end:2px solid var(--ht-gold); }
+.hero.ht-karak .uni-row{ flex:1 1 0; min-width:0; padding:8px 12px; border:0; border-radius:14px; gap:10px; }
+.hero.ht-karak .uni-row:hover{ padding-inline-start:12px; background:rgba(10,115,136,.08); }
+.hero.ht-karak .uni-row .uni-name{ color:var(--ht-ink); font-size:13.5px; line-height:1.45; }
+.hero.ht-karak .uni-row .uni-loc{ color:#4a6580; font-size:12px; }
+.hero.ht-karak .uni-dot{ background:var(--ht-red); box-shadow:0 0 0 4px rgba(200,16,46,.14); }
+.hero.ht-karak .ht-ribbon{ background:rgba(255,255,255,.8); color:var(--ht-ink); }
+.hero.ht-karak .ht-ribbon-btn{ background:var(--ht-ink); color:#fff; border-color:var(--ht-ink); }
+.hero.ht-karak + .stats-strip{ padding-top:clamp(84px,9vw,96px); }
+
+/* الوضع الليلي: لوحة وشريط بزجاج داكن */
+body.dark .hero.ht-karak .hero-inner > div:first-child{ background:rgba(8,20,36,.62); border-color:rgba(255,255,255,.18); }
+body.dark .hero.ht-karak h1,
+body.dark .hero.ht-karak p.lead{ color:#eef5fb; }
+body.dark .hero.ht-karak h1 em{ color:#ffb3bd; background:linear-gradient(180deg, transparent 62%, rgba(255,179,189,.22) 62%); }
+body.dark .hero.ht-karak .ht-display span{ color:#ffb3bd; }
+body.dark .hero.ht-karak .btn,
+body.dark .hero.ht-karak .btn:hover{ border-color:#eef5fb; color:#eef5fb; }
+body.dark .hero.ht-karak .btn:hover{ background:rgba(255,255,255,.14); }
+body.dark .hero.ht-karak .hero-card{ background:rgba(8,20,36,.78); border-color:rgba(255,255,255,.16); }
+body.dark .hero.ht-karak .hero-card h3,
+body.dark .hero.ht-karak .uni-row .uni-name{ color:#eef5fb; }
+body.dark .hero.ht-karak .uni-row .uni-loc{ color:#a9c1d6; }
+body.dark .hero.ht-karak .uni-row:hover{ background:rgba(255,255,255,.08); }
+
+/* تابلت وموبايل: اللوحة بالنص، والشريط يصير أفقي قابل للسحب */
+@media (max-width:900px){
+  .hero.ht-karak{ background-position:78% 100%; }
+  .hero.ht-karak .hero-inner > div:first-child{ margin-inline:auto; }
+  .hero.ht-karak .hero-card{ overflow-x:auto; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; scrollbar-width:none; padding:8px 10px; }
+  .hero.ht-karak .hero-card::-webkit-scrollbar{ display:none; }
+  .hero.ht-karak .hero-card h3{ display:none; }
+  .hero.ht-karak .uni-row{ flex:0 0 auto; min-width:max-content; max-width:none; scroll-snap-align:start; padding:8px 14px; background:rgba(255,255,255,.55); }
+  body.dark .hero.ht-karak .uni-row{ background:rgba(255,255,255,.07); }
+  .hero.ht-karak .uni-row .uni-name{ white-space:nowrap; }
+}
+@media (max-width:700px){
+  .hero.ht-karak{ background-image:url('https://mihbguavqplpwaabwbbu.supabase.co/storage/v1/object/public/assets/karak-bg-m.jpg'), linear-gradient(180deg, #2190ea 0%, #dae5fb 100%); background-size:cover, auto; background-position:78% 100%, 0 0; padding:28px 16px clamp(190px,64vw,300px); }
+  .hero.ht-karak .hero-inner > div:first-child{ border-radius:22px; }
+  .hero.ht-karak .hero-card{ width:calc(100% - 20px); border-radius:18px; }
+  .hero.ht-karak + .stats-strip{ padding-top:76px; }
+}
+@media (prefers-reduced-motion:reduce){ .hero.ht-karak .hero-inner > div:first-child{ animation:none; } }
