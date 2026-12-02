@@ -3736,9 +3736,6 @@ function pageBankRunning(){
   }
 
   const isLast = quiz.idx === total - 1;
-  const st = revealed && type === 'mcq' && quiz.stats && quiz.stats[q.id];
-  const statNote = (st && st.total >= STATS_MIN)
-    ? `<p class="hint" style="margin:8px 0 0;">👥 ${st.total} طالب جاوبوا هذا السؤال${(answered !== q.correctIndex && st.counts && st.counts[answered]) ? ` — ${Math.round(st.counts[answered]/st.total*100)}% اختاروا نفس إجابتك` : ''}</p>` : '';
   quiz.flagged = quiz.flagged || {};
   const answeredCount = quiz.pool.filter(isQuestionAnswered).length;
   const flaggedCount = quiz.pool.filter(x => quiz.flagged[x.id]).length;
@@ -3775,7 +3772,6 @@ function pageBankRunning(){
         </div>
         <div class="quiz-q-text i18n-skip" dir="ltr" style="text-align:left;">${renderRichContent(q.question)}</div>
         ${bodyHtml}
-        ${statNote}
         ${revealed && q.explanation ? explainBoxHtml(renderRichContent(q.explanation)) : ''}
         <div class="wizard-nav">
           <button class="btn small" id="quizPrevBtn" ${quiz.idx === 0 ? 'disabled' : ''}>→ السابق</button>
