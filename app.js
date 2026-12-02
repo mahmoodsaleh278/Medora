@@ -1987,6 +1987,11 @@ const HOME_THEMES = [
     greeting:'رمضان كريم 🌙 كل عام وأنتم بخير',
     title:'رمضان كريم.. ورحلتك الأكاديمية <em>مستمرة</em>',
     lead:'شهر مبارك على طلابنا وأهلهم. في MEDORA ننظّم لك وقتك بين العبادة والدراسة بدورات ومحاضرات وبنك أسئلة تعينك على تحقيق أهدافك.' },
+  { id:'eidfitr', name:'عيد الفطر', emoji:'🌙', desc:'قلعة الكرك وهلال العيد — ستايل فاتح بصورة خلفية', swatch:['#86aedb','#dbe8f4','#b3202a'],
+    display:true, bg:'/eid-fitr-bg.jpg', decor:[],
+    greeting:'عيد الفطر المبارك',
+    title:'رفيقك الأكاديمي في مسيرتك <em>الطبية</em>',
+    lead:'تقبّل الله طاعاتكم، وكل عام وأنتم بخير' },
   { id:'eid', name:'العيد', emoji:'🎉', desc:'عيد الفطر وعيد الأضحى — أخضر وذهبي', swatch:['#0b3d2e','#14684c','#d4a63a'],
     decor:['🎉','🌙','✨','🎊','⭐','✨'],
     greeting:'عيد مبارك 🎉 تقبّل الله طاعاتكم',
@@ -2334,7 +2339,7 @@ function pageHome(){
   const ht = getHomeTheme();   // null = التصميم الرسمي
   const heroTitleHtml = ht ? homeThemeText(ht,'title') : `${cval('hero_title')}${editBtn('hero_title')}`;
   const heroLeadHtml = ht ? homeThemeText(ht,'lead') : `${cval('hero_lead')}${editBtn('hero_lead')}`;
-  const themeRibbon = ht ? `<div class="ht-ribbon-wrap"><div class="ht-ribbon"><span>${homeThemeText(ht,'greeting')}</span>${isAdminSession() ? '<button type="button" class="ht-ribbon-btn" onclick="modalEditDesign()">⚙️ تغيير الستايل</button>' : ''}</div></div>` : '';
+  const themeRibbon = (ht && !(ht.display && !isAdminSession())) ? `<div class="ht-ribbon-wrap"><div class="ht-ribbon">${ht.display ? '' : `<span>${homeThemeText(ht,'greeting')}</span>`}${isAdminSession() ? '<button type="button" class="ht-ribbon-btn" onclick="modalEditDesign()">⚙️ تغيير الستايل</button>' : ''}</div></div>` : '';
   return `
   <section class="hero${ht ? ' ht-'+ht.id : ''}">
     ${ht ? homeThemeDecorHtml(ht) : ''}
@@ -2342,6 +2347,7 @@ function pageHome(){
     <div class="hero-inner">
       <div>
         <h1>${heroTitleHtml}</h1>
+        ${ht && ht.display ? `<div class="ht-display"><i></i><span>${homeThemeText(ht,'greeting')}</span><i></i></div>` : ''}
         <p class="lead">${heroLeadHtml}</p>
         <div class="hero-actions">
           <a href="/courses" class="btn solid">تصفّح الدورات</a>
