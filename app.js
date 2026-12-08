@@ -5074,7 +5074,7 @@ function modalAddFile(parentId){
       <div class="field"><label>المؤلف (اختياري)</label><input type="text" name="author" maxlength="80" placeholder="اسم المؤلف"></div>
       <div class="field">
         <label>إرفاق ملف من جهازك</label>
-        <input type="file" name="fileAttach" id="libFileAttach" accept=".pdf,.doc,.docx,.ppt,.pptx,.jpg,.jpeg,.png">
+        <input type="file" name="fileAttach" id="libFileAttach" accept="application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/jpeg,image/png,image/heic,.pdf,.doc,.docx,.ppt,.pptx,.jpg,.jpeg,.png,.heic">
         <div class="upload-progress hidden" id="libUploadProgress"><div class="upload-progress-fill" id="libUploadProgressFill"></div></div>
         <div class="upload-status" id="libUploadStatus"></div>
       </div>
@@ -5140,7 +5140,7 @@ function modalEditFile(id){
       <div class="field"><label>المؤلف (اختياري)</label><input type="text" name="author" maxlength="80" value="${escapeHtml(n.author||'')}"></div>
       <div class="field">
         <label>استبدال الملف من جهازك (اختياري)</label>
-        <input type="file" name="fileAttach" id="libFileAttachEdit" accept=".pdf,.doc,.docx,.ppt,.pptx,.jpg,.jpeg,.png">
+        <input type="file" name="fileAttach" id="libFileAttachEdit" accept="application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/jpeg,image/png,image/heic,.pdf,.doc,.docx,.ppt,.pptx,.jpg,.jpeg,.png,.heic">
         <div class="upload-progress hidden" id="libUploadProgressEdit"><div class="upload-progress-fill" id="libUploadProgressFillEdit"></div></div>
         <div class="upload-status" id="libUploadStatusEdit"></div>
       </div>
@@ -6260,7 +6260,10 @@ function uploadVideoToBunny(file, { courseId, title }, onProgress){
             VideoId: videoGuid,
             LibraryId: String(libraryId),
           },
-          metadata: { filetype: file.type, title: title || file.name, collection: collectionId },
+          // آيباد/سفاري ما بيتحمّل طلب واحد ضخم: نرفع بقطع 8MB. وملفات .mov أحيانًا بدون type.
+          chunkSize: 8 * 1024 * 1024,
+          storeFingerprintForResuming: false,
+          metadata: { filetype: file.type || (/\.mov$/i.test(file.name || '') ? 'video/quicktime' : 'video/mp4'), title: title || file.name, collection: collectionId },
           onError: (err)=> reject(err),
           onProgress: (uploadedBytes, totalBytes)=>{
             if(onProgress) onProgress(Math.round((uploadedBytes/totalBytes)*100));
@@ -6329,7 +6332,8 @@ function uploadLibraryFileToDrive(file, parentId, onProgress){
     xhr.open('POST', DRIVE_FUNCTION_ENDPOINT + '?action=upload-file', true);
     xhr.setRequestHeader('Authorization', 'Bearer '+SUPABASE_ANON_KEY);
     xhr.setRequestHeader('apikey', SUPABASE_PUBLISHABLE_KEY);
-    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    const _extMime = { pdf:'application/pdf', doc:'application/msword', docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ppt:'application/vnd.ms-powerpoint', pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation', jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', heic:'image/heic' };
+    xhr.setRequestHeader('Content-Type', file.type || _extMime[extOf(file.name)] || 'application/octet-stream');
     xhr.setRequestHeader('x-drive-path', encodeURIComponent(JSON.stringify(path)));
     xhr.setRequestHeader('x-drive-filename', encodeURIComponent(file.name || 'ملف'));
     xhr.setRequestHeader('x-drive-action', 'upload-file'); // احتياطي، لو query string انحذفت بالطريق
@@ -6358,7 +6362,7 @@ function videoUploadRowHtml(){
   return `<div class="video-row video-row-uploading">
     <div class="video-row-main">
       <input type="text" class="link-label" placeholder="اسم الفيديو (اختياري)" value="">
-      <input type="file" class="video-file-input" accept="video/*">
+      <input type="file" class="video-file-input" accept="video/*,.mp4,.mov,.m4v,.mkv,.webm,.avi">
     </div>
     <div class="upload-progress"><div class="upload-progress-fill"></div></div>
     <div class="upload-status">اختر ملف الفيديو من جهازك لبدء الرفع</div>
