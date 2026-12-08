@@ -2873,12 +2873,6 @@ function pageStudentSpace(){
           <b>ملخصاتي</b>
           <span>أضف ملخصاتك الخاصة واحتفظ بها في حسابك</span>
         </a>
-        <a href="/ai-summary" class="option-card" style="text-decoration:none; display:block; position:relative;">
-          <span class="ai-summary-badge" style="position:absolute; top:14px; left:14px;">${ICONS.magic} AI</span>
-          <div style="font-size:30px; margin-bottom:10px;">🎯</div>
-          <b>تلخيص محاضرة Highyield</b>
-          <span>ارفع ملف المحاضرة وسنحلل بنك الأسئلة لنبرز أكثر النقاط تكرارًا في الامتحانات</span>
-        </a>
       </div>
 
       <div class="card-panel" style="margin-top:24px; padding:26px;">
