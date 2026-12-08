@@ -7071,7 +7071,8 @@ function letterToOptionIndex(raw){
 }
 
 const IMPORT_QUESTION_START_RE = /^\(?\s*(?:[Qq](?:uestion)?\.?\s*|السؤال\s*)?(\d{1,3})\s*(?:[\)\-:]|\.(?!\d))\s*(.+)$/;
-const IMPORT_OPTION_RE = /^\(?\s*([A-Fa-fأابجدهو])\s*(?:\)\s*|[\.\-:]\s+)(.+)$/;
+const IMPORT_OPTION_RE = /^\(?\s*([A-Fa-fأابجدهو])\s*(?:\)\s*|\.\s+|[\-:]\s+|(?<=[A-F])\.(?![A-Za-z]\.))(.+)$/;
+const IMPORT_BARE_ANS_RE = /^\(?\s*([A-Fa-f])\s*\)?\.?$/;
 const IMPORT_OPTION_NUM_RE = /^\(?\s*([1-6])\s*\)\s*(.+)$/;
 const IMPORT_ANSWER_RE = /^(?:(?:(?:Correct|Right)\s*Answer|Answer|الإجابة|الاجابة|الجواب)(?:\s*(?:الصحيحة|الصحيحه|الصحيح))?\s*(?:is\s+)?[:\-–]?|Ans\s*[:\-–])\s*(.+)$/i;
 const IMPORT_EXPLAIN_RE = /^(?:Explanation|Rationale|(?:ال)?تفسير|(?:ال)?توضيح|(?:ال)?شرح)\s*[:\-–]?\s*(.*)$/i;
@@ -7096,10 +7097,47 @@ function cleanImportLine(line){
     .replace(/\s+/g, ' ')
     .trim();
 }
-/* خيارات مكتوبة بسطر واحد: "A) x B) y C) z D) w" -> 4 أسطر */
+/* خيارات مكتوبة بنفس سطر السؤال: "السؤال؟ A.world war1 B.vietnam C) x D) y"
+   تدعم A. / A) / (A) / a. / a) وبدون مسافة بعد الرمز (A.text).
+   ترجع { parts: [...], inline: true/false } حيث الأجزاء: [نص السؤال?, "A) ..", "B) ..", ...] */
 function splitInlineOptions(line){
-  if(!/^\(?\s*(?:[Aa]|[أا])\s*\)/.test(line)) return [line];
-  return line.split(/\s+(?=\(?\s*[B-Fb-fبجدهو]\s*\)\s*\S)/);
+  const EN = 'abcdef', AR = 'أبجده';
+  const re = /(^|\s)\(?\s*([A-Fa-fأابجده])\s*([.):\-])\s*(?=\S)/g;
+  const cands = [];
+  let m;
+  while((m = re.exec(line))){
+    const sep = m[3];
+    // "-" و ":" لازم يكون بعدهم مسافة حتى ما نلخبط كلمات مثل a-fib
+    if((sep === '-' || sep === ':') && !/\s/.test(line.charAt(re.lastIndex - 1))) continue;
+    let ch = m[2].toLowerCase(); if(ch === 'ا') ch = 'أ';
+    let alpha = EN.indexOf(ch) >= 0 ? EN : AR;
+    cands.push({ start: m.index + m[1].length, end: re.lastIndex, idx: alpha.indexOf(ch), alpha });
+  }
+  for(let i = 0; i < cands.length; i++){
+    if(cands[i].idx !== 0) continue;
+    const chain = [cands[i]];
+    for(let j = i + 1; j < cands.length; j++){
+      const last = chain[chain.length - 1];
+      if(cands[j].alpha === last.alpha && cands[j].idx === last.idx + 1 && cands[j].start >= last.end) chain.push(cands[j]);
+    }
+    if(chain.length < 2) continue;
+    const parts = [];
+    const pre = line.slice(0, chain[0].start).trim();
+    if(pre) parts.push(pre);
+    let tail = '';
+    chain.forEach((c, k)=>{
+      let txt = line.slice(c.end, k + 1 < chain.length ? chain[k + 1].start : line.length).trim();
+      if(k === chain.length - 1){
+        // الإجابة ممكن تكون على نفس السطر بعد آخر خيار
+        const am = /\s+((?:Correct\s*Answer|Right\s*Answer|Answer|Ans|الإجابة|الاجابة|الجواب)\s*[:\-–]\s*\S.*)$/i.exec(txt);
+        if(am){ tail = am[1]; txt = txt.slice(0, am.index).trim(); }
+      }
+      parts.push(String.fromCharCode(65 + c.idx) + ') ' + txt);
+    });
+    if(tail) parts.push(tail);
+    return { parts, inline: true, hasPre: !!pre };
+  }
+  return { parts: [line], inline: false, hasPre: false };
 }
 
 /* يقسّم نصًا خامًا (مستخرجًا من PDF/Word أو ملصوقًا يدويًا) إلى مصفوفة أسئلة
@@ -7112,7 +7150,8 @@ function parseQuestionsFromText(rawText, maxOpts){
   normalizeImportText(rawText).split('\n').forEach(l=>{
     const line = cleanImportLine(l);
     if(!line){ blank = true; return; }
-    splitInlineOptions(line).forEach((part, i)=> lines.push({ text: part, blankBefore: blank && i === 0 }));
+    const sp = splitInlineOptions(line);
+    sp.parts.forEach((part, i)=> lines.push({ text: part, blankBefore: blank && i === 0, inlineQ: sp.inline && sp.hasPre && i === 0 }));
     blank = false;
   });
 
@@ -7123,9 +7162,10 @@ function parseQuestionsFromText(rawText, maxOpts){
   let cur = null;
   const startBlock = (first)=>{ cur = { lines: first ? [first] : [], opts: 0, hasAnswer: false, inExpl: false }; blocks.push(cur); };
 
-  lines.forEach(({ text, blankBefore })=>{
+  lines.forEach(({ text, blankBefore, inlineQ })=>{
     const isOpt = IMPORT_OPTION_RE.test(text) || IMPORT_OPTION_NUM_RE.test(text);
-    const isAns = IMPORT_ANSWER_RE.test(text);
+    const isBareAns = !!(cur && cur.opts >= 2 && !cur.hasAnswer && !cur.inExpl && IMPORT_BARE_ANS_RE.test(text));
+    const isAns = IMPORT_ANSWER_RE.test(text) || isBareAns;
     const isExp = IMPORT_EXPLAIN_RE.test(text);
     const numOpt = IMPORT_OPTION_NUM_RE.exec(text);
     // "1) ..." يُعتبر خيارًا (وليس سؤالًا جديدًا) إذا كان هو الخيار التالي بالترتيب
@@ -7137,13 +7177,13 @@ function parseQuestionsFromText(rawText, maxOpts){
     } else if(hasNumbering && qm && !isNextNumOpt && !(IMPORT_OPTION_RE.test(text)) && (cur.lines.length === 0 || cur.opts > 0)){
       startBlock(qm[2]);
     } else if(!hasNumbering && !isOpt && !isAns && !isExp && cur.opts >= 2
-              && (cur.inExpl ? blankBefore : (blankBefore || cur.hasAnswer))){
+              && (inlineQ || (cur.inExpl ? blankBefore : (blankBefore || cur.hasAnswer)))){
       startBlock(text);   // نص عادي بعد خيارات مكتملة => سؤال جديد
     } else {
       cur.lines.push(text);
     }
     if(isOpt && !cur.inExpl) cur.opts++;
-    if(isAns && !isOpt) cur.hasAnswer = true;
+    if(isAns && !isOpt || isBareAns) cur.hasAnswer = true;
     if(isExp && !isOpt && !isAns) cur.inExpl = true;
   });
 
@@ -7160,6 +7200,10 @@ function parseQuestionsFromText(rawText, maxOpts){
       let m;
       if((m = IMPORT_OPTION_RE.exec(line))){ options.push(m[2].trim()); return; }
       if(options.length < 6 && (m = IMPORT_OPTION_NUM_RE.exec(line))){ options.push(m[2].trim()); return; }
+      if(options.length >= 2 && correctIndex === null && (m = IMPORT_BARE_ANS_RE.exec(line))){
+        correctIndex = letterToOptionIndex(m[1]);
+        return;
+      }
       if((m = IMPORT_ANSWER_RE.exec(line))){
         const idx = letterToOptionIndex(m[1]);
         if(idx !== null) correctIndex = idx;
