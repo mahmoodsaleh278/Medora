@@ -1594,6 +1594,8 @@ function courseProgress(courseId){
    - الأسئلة: كل إجابة تُسجَّل بجدول question_attempts، والسيرفر هو اللي بيحدد is_first (أول محاولة للطالب على هالسؤال).
    - الاختبارات: من الدالة my_exam_stats (بترجّع فقط اختبارات الطالب المسلَّمة، والدرجة ما بتظهر إلا بعد ما المشرف يعلن النتائج).
    - الملخصات: من state.summaries (ملخصات الطالب نفسه).
+   - الترتيب: من الدالة my_stats_rank، لكل دورة من دورات الطالب لحالها (نسب مئوية مجهولة الهوية، بدون أسماء).
+   - السلسلة 🔥 ومنحنى الدقة: محسوبان من نفس البيانات (تواريخ النشاط ومحاولات أول مرة).
    - النشاط: محاضرات منتهية + محاولات الأسئلة + اختبارات مسلَّمة + ملخصات مضافة، موزّعة على أيام الأسبوع.
    ========================================================= */
 function recordQuizAttempt(q){
@@ -1627,9 +1629,16 @@ async function loadStudentStats(){
     if(er.error) throw er.error;
     exams = er.data || [];
   }catch(e){ console.error('load exam stats failed (هل شغّلت ملف student-stats.sql؟)', e); examsFailed = true; }
-  return { attempts, attemptsFailed, progress, exams, examsFailed };
+  let rank = null, rankFailed = false;
+  try{
+    const rr = await supabaseClient.rpc('my_stats_rank');
+    if(rr.error) throw rr.error;
+    rank = rr.data || [];
+  }catch(e){ console.error('load rank failed (هل شغّلت ملف student-stats.sql؟)', e); rankFailed = true; }
+  return { attempts, attemptsFailed, progress, exams, examsFailed, rank, rankFailed };
 }
 
+const ST_RANK_MIN = 5;   /* أقل عدد أسئلة بالدورة لتدخل بترتيب الدقة */
 const ST_DAY_ORDER = [6,0,1,2,3,4,5];
 const ST_DAY_NAMES = { 6:'السبت', 0:'الأحد', 1:'الاثنين', 2:'الثلاثاء', 3:'الأربعاء', 4:'الخميس', 5:'الجمعة' };
 
@@ -1694,20 +1703,75 @@ function computeStudentStats(raw){
 
   /* النشاط حسب أيام الأسبوع */
   const days = [0,0,0,0,0,0,0];
-  const bump = (iso)=>{ if(!iso) return; const d = new Date(iso); if(!isNaN(d)) days[d.getDay()]++; };
+  const dayNum = (d)=> Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+  const daySet = new Set();
+  const bump = (iso)=>{ if(!iso) return; const d = new Date(iso); if(!isNaN(d)){ days[d.getDay()]++; daySet.add(dayNum(d)); } };
   att.forEach(a=>bump(a.created_at));
   (raw.progress||[]).forEach(p=>bump(p.created_at));
   exams.forEach(x=>bump(x.submitted_at));
   sums.forEach(x=>bump(x.createdAt));
+  /* سلسلة الأيام المتتالية: أي نشاط (سؤال، محاضرة، اختبار، ملخص) بيحسب اليوم. إذا ما دخل اليوم بعدها، السلسلة تبقى حيّة من أمس */
+  const sortedDays = [...daySet].sort((a,b)=>a-b);
+  let longestStreak = 0, run = 0, prevDay = null;
+  sortedDays.forEach(n=>{ run = (prevDay !== null && n - prevDay === 1) ? run + 1 : 1; if(run > longestStreak) longestStreak = run; prevDay = n; });
+  const todayN = dayNum(new Date());
+  const activeToday = daySet.has(todayN);
+  let streak = 0, cursor = activeToday ? todayN : todayN - 1;
+  while(daySet.has(cursor)){ streak++; cursor--; }
+
+  /* منحنى تطوّر الدقة: نسبة الصح من أول مرة لكل أسبوع (يبدأ الأسبوع يوم السبت)، آخر 8 أسابيع فيها أسئلة */
+  const weekStart = (d)=>{ const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 1) % 7)); return x; };
+  const wk = {};
+  first.forEach(a=>{
+    if(!a.created_at) return;
+    const d = new Date(a.created_at); if(isNaN(d)) return;
+    const t = weekStart(d).getTime();
+    const g = wk[t] || (wk[t] = { t, total:0, correct:0 });
+    g.total++; if(a.is_correct) g.correct++;
+  });
+  const trend = Object.values(wk).sort((a,b)=>a.t-b.t).slice(-8).map(g=>({ ...g, pct: Math.round(g.correct/g.total*100) }));
+
+  /* الترتيب بين طلاب كل دورة من دوراتي (نسب مئوية فقط، والدالة بالسيرفر ما بترجّع أسماء) */
+  const rankRows = (Array.isArray(raw.rank) ? raw.rank : (raw.rank ? [raw.rank] : [])).map(r=>{
+    const myTotal = Number(r.my_total), others = Math.max(0, Number(r.cohort) - 1);
+    const accOthers = Math.max(0, Number(r.acc_cohort) - (myTotal >= ST_RANK_MIN ? 1 : 0));
+    const mine = first.filter(a=>a.course_id === r.course_id);
+    return {
+      courseId: r.course_id, title: (courseById.get(r.course_id) || {}).title || 'دورة', myTotal,
+      myAcc: mine.length ? Math.round(mine.filter(a=>a.is_correct).length / mine.length * 100) : null,
+      actPct: others >= 4 ? Math.round(Number(r.act_below) / others * 100) : null,
+      accPct: (myTotal >= ST_RANK_MIN && accOthers >= 4) ? Math.round(Number(r.acc_below) / accOthers * 100) : null,
+      needMore: myTotal < ST_RANK_MIN
+    };
+  }).sort((x,y)=>y.myTotal - x.myTotal);
+
   const maxDay = Math.max(...days);
   const topDay = maxDay > 0 ? days.indexOf(maxDay) : null;
 
   return { lecturesDone, totalLectures, firstTotal:first.length, firstCorrect, firstPct, allPct,
     attemptsTotal: att.length, weak, strong, missed, days, maxDay, topDay, attemptsFailed: !!raw.attemptsFailed,
     exams, examsReleased, examAvg, examBest, examsPending, examsFailed: !!raw.examsFailed,
-    sumTotal: sums.length, sumAi, sumManual: sums.length - sumAi, sumLast };
+    sumTotal: sums.length, sumAi, sumManual: sums.length - sumAi, sumLast,
+    streak, longestStreak, activeToday, trend, rank: rankRows, rankFailed: !!raw.rankFailed };
 }
 
+function stTrendSvg(trend){
+  const W = 320, H = 160, padX = 28, padT = 20, padB = 30;
+  const innerW = W - padX*2, innerH = H - padT - padB;
+  const step = trend.length > 1 ? innerW / (trend.length - 1) : 0;
+  const pt = (t,i)=>({ x: W - padX - i*step, y: padT + innerH * (1 - t.pct/100) });   /* الأقدم يمين، مثل اتجاه القراءة بالعربي */
+  const pts = trend.map(pt);
+  const grid = [0,50,100].map(v=>{ const y = padT + innerH*(1 - v/100); return `<line x1="${padX}" x2="${W-padX}" y1="${y}" y2="${y}" stroke="currentColor" stroke-opacity=".14"/><text x="${padX-6}" y="${y+3}" font-size="9" text-anchor="end" fill="currentColor" fill-opacity=".6">${v}%</text>`; }).join('');
+  const line = pts.map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const dots = trend.map((t,i)=>{
+    const p = pts[i], d = new Date(t.t);
+    return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="var(--teal)"><title>${t.correct} صح من ${t.total}</title></circle>
+      <text x="${p.x.toFixed(1)}" y="${(p.y-8).toFixed(1)}" font-size="10" font-weight="700" text-anchor="middle" fill="currentColor">${t.pct}%</text>
+      <text x="${p.x.toFixed(1)}" y="${H-10}" font-size="9" text-anchor="middle" fill="currentColor" fill-opacity=".65">${d.getDate()}/${d.getMonth()+1}</text>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="تطور نسبة الصح من أول مرة" style="width:100%; max-width:560px; display:block; margin:0 auto; color:var(--muted); direction:ltr;">${grid}<polyline points="${line}" fill="none" stroke="var(--teal)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dots}</svg>`;
+}
+function stMoreQs(n){ return n === 1 ? 'حلّ سؤال واحد إضافي' : (n === 2 ? 'حلّ سؤالين إضافيين' : 'حلّ ' + n + ' أسئلة إضافية'); }
 function stBarColor(p){ return p < 50 ? '#ef4444' : (p < 70 ? '#f59e0b' : 'var(--teal)'); }
 
 function studentStatsInsights(s){
@@ -1724,6 +1788,21 @@ function studentStatsInsights(s){
   if(s.strong && s.strong.pct >= 70) out.push(`أقوى نقطة: <b>${escapeHtml(s.strong.label)}</b> (${s.strong.pct}%).`);
   if(s.examAvg !== null) out.push(`متوسط نتائجك بالاختبارات <b>${s.examAvg}%</b>${s.examBest !== null ? ` وأعلى نتيجة <b>${s.examBest}%</b>` : ''}${s.firstPct !== null && s.firstTotal >= 5 ? (s.examAvg >= s.firstPct ? ' — أداؤك بالاختبارات الرسمية أفضل من تدريبك بالبنك 👏' : ' — أداؤك بالاختبارات أقل من تدريبك بالبنك، جرّب تتدرب بوضع الاختبار.') : ''}.`);
   if(s.sumTotal) out.push(`عندك <b>${s.sumTotal}</b> ملخص${s.sumAi ? ` (منها ${s.sumAi} بالذكاء الاصطناعي)` : ''}. ${s.sumManual ? 'ملخصاتك اللي كتبتها بنفسك بتثبّت المعلومة أكثر.' : 'جرّب تكتب ملخص بنفسك لأي محاضرة، بيثبّت المعلومة أكثر.'}`);
+  if(s.streak >= 2) out.push(`سلسلتك الحالية <b>${s.streak}</b> أيام متتالية 🔥${s.longestStreak > s.streak ? ` (أطول سلسلة: ${s.longestStreak})` : ' — وهاي أطول سلسلة عندك!'}${s.activeToday ? '' : ' ادخل اليوم لتحافظ عليها.'}`);
+  else if(s.streak === 1) out.push(`سلسلتك يوم واحد — كمّل بكرا لتبني سلسلة 🔥${s.activeToday ? '' : ' (ادخل اليوم لتحافظ عليها)'}.`);
+  else if(s.longestStreak > 0) out.push('ما في نشاط اليوم ولا أمس — ابدأ سلسلة جديدة اليوم 🔥 (أطول سلسلة سابقة: ' + s.longestStreak + ' يوم).');
+  if(s.trend.length >= 2){
+    const a = s.trend[0].pct, b = s.trend[s.trend.length-1].pct, d = b - a;
+    out.push(d >= 5 ? `دقتك بتتحسّن 📈 من <b>${a}%</b> إلى <b>${b}%</b> خلال ${s.trend.length} أسابيع.`
+      : (d <= -5 ? `دقتك نزلت من <b>${a}%</b> إلى <b>${b}%</b> — راجع نقاط ضعفك قبل ما تكمّل أسئلة جديدة.` : `دقتك مستقرة تقريبًا حول <b>${b}%</b>.`));
+  }
+  const ranked = (s.rank || []).filter(r=>r.accPct !== null);
+  if(ranked.length){
+    const best = ranked.slice().sort((x,y)=>y.accPct - x.accPct)[0];
+    const low = ranked.slice().sort((x,y)=>x.accPct - y.accPct)[0];
+    out.push(`بدورة <b>${escapeHtml(best.title)}</b> دقتك أفضل من <b>${best.accPct}%</b> من طلاب الدورة.`);
+    if(low !== best && low.accPct < 50) out.push(`بدورة <b>${escapeHtml(low.title)}</b> مستواك أقل من أغلب الطلاب (أفضل من ${low.accPct}% فقط) — ركّز عليها.`);
+  }
   if(s.topDay !== null) out.push(`أكثر يوم بتنشط فيه: <b>${ST_DAY_NAMES[s.topDay]}</b>.`);
   return out;
 }
@@ -1736,6 +1815,7 @@ function studentStatsHtml(s){
     ${card('✅', s.firstPct === null ? '—' : s.firstPct + '%', 'صح من أول مرة', firstSub)}
     ${card('📝', s.firstTotal, 'سؤال مختلف تم حلّه', s.attemptsTotal > s.firstTotal ? `${s.attemptsTotal} محاولة بالمجموع` : '')}
     ${card('🏆', s.examAvg === null ? '—' : s.examAvg + '%', 'متوسط الاختبارات', s.exams.length ? `${s.exams.length} اختبار مسلَّم${s.examsPending ? ` — ${s.examsPending} بانتظار إعلان النتيجة` : ''}` : 'لم تسلّم أي اختبار بعد')}
+    ${card('🔥', s.streak, 'يوم متتالي', s.longestStreak ? `أطول سلسلة: ${s.longestStreak} يوم${s.streak && !s.activeToday ? ' — ادخل اليوم لتحافظ عليها' : ''}` : 'ابدأ اليوم أول يوم')}
     ${card('📄', s.sumTotal, 'ملخص', s.sumTotal ? `${s.sumManual} كتبتها بنفسك${s.sumAi ? ` + ${s.sumAi} بالذكاء الاصطناعي` : ''}` : 'لم تضف ملخصات بعد')}
   </div>`;
 
@@ -1753,6 +1833,28 @@ function studentStatsHtml(s){
   const sumPanel = `<div class="card-panel st-panel"><h3>📄 إنجازك بالملخصات</h3>${
     s.sumTotal ? `<p style="margin:0; font-size:14.5px; line-height:1.9;">أضفت <b>${s.sumTotal}</b> ملخص${s.sumLast ? ` — آخر واحد بتاريخ <b>${new Date(s.sumLast).toLocaleDateString('ar-JO')}</b>` : ''}.<br>✍️ كتبتها بنفسك: <b>${s.sumManual}</b> &nbsp;·&nbsp; 🤖 بالذكاء الاصطناعي: <b>${s.sumAi}</b></p>`
     : `<p class="sub" style="margin:0;">لسا ما أضفت ملخصات. من <a href="/my-summaries" style="color:var(--teal); font-weight:800;">ملخصاتي</a> ابدأ بأول ملخص.</p>`}</div>`;
+
+  const trendPanel = `<div class="card-panel st-panel"><h3>📈 تطوّر دقتك</h3>
+    <p class="sub" style="margin:0 0 12px;">نسبة الإجابات الصحيحة من أول مرة، أسبوعًا بعد أسبوع (كل أسبوع يبدأ يوم السبت)</p>
+    ${s.trend.length >= 2 ? stTrendSvg(s.trend) : `<p class="sub" style="margin:0;">بيظهر المنحنى بعد ما تحل أسئلة بأسبوعين مختلفين على الأقل.</p>`}</div>`;
+
+  const rankRow = (label, pct, desc) => `<div class="st-row"><div class="st-row-top"><span>${label}</span><b>أفضل من ${pct}%</b></div>
+    <div class="st-track"><i style="width:${pct}%; background:var(--teal);"></i></div><small>${desc}</small></div>`;
+  let rankBody;
+  if(s.rankFailed) rankBody = `<p class="sub" style="margin:0;">تعذّر تحميل الترتيب حاليًا.</p>`;
+  else if(!s.rank.length) rankBody = `<p class="sub" style="margin:0;">حلّ أسئلة من بنك الأسئلة لإحدى دوراتك وبيظهر ترتيبك بين طلاب الدورة.</p>`;
+  else{
+    rankBody = s.rank.map(r=>{
+      const rows = [];
+      if(r.accPct !== null) rows.push(rankRow('🎯 الدقة (صح من أول مرة)', r.accPct, `${r.myAcc}% بهالدورة — مقارنة بالطلاب اللي حلّوا ${ST_RANK_MIN} أسئلة أو أكثر منها`));
+      if(r.actPct !== null) rows.push(rankRow('⚡ النشاط (عدد الأسئلة المحلولة)', r.actPct, `${r.myTotal} سؤال مختلف بهالدورة`));
+      const note = rows.length ? '' : `<p class="sub" style="margin:0;">لسا ما في عدد كافي من الطلاب بهالدورة لعرض المقارنة.</p>`;
+      const more = (r.needMore && rows.length) ? `<p class="sub" style="margin:0 0 8px; font-size:12.5px;">${stMoreQs(ST_RANK_MIN - r.myTotal)} على الأقل لتظهر مرتبتك بالدقة.</p>` : '';
+      const more2 = (r.needMore && !rows.length) ? `<p class="sub" style="margin:6px 0 0; font-size:12.5px;">${stMoreQs(ST_RANK_MIN - r.myTotal)} على الأقل لتظهر مرتبتك بالدقة.</p>` : '';
+      return `<div class="st-rank-course"><h4 class="st-sub" style="margin:0 0 10px;">📘 ${escapeHtml(r.title)}</h4>${rows.join('')}${note}${more}${more2}</div>`;
+    }).join('') + `<p class="sub" style="margin:12px 0 0; font-size:12px;">المقارنة مجهولة الهوية — ما بنعرض أسماء أو علامات أي طالب.</p>`;
+  }
+  const rankPanel = `<div class="card-panel st-panel"><h3>👥 ترتيبك بين طلاب دوراتك</h3>${rankBody}</div>`;
 
   const failNote = s.attemptsFailed ? `<div class="form-msg error" style="margin-bottom:14px;">تعذّر تحميل إحصائيات الأسئلة حاليًا. حاول مرة ثانية لاحقًا.</div>` : '';
 
@@ -1779,6 +1881,8 @@ function studentStatsHtml(s){
       <h3>🧠 تحليل أدائك</h3>
       <ul class="st-insights">${studentStatsInsights(s).map(t=>`<li>${t}</li>`).join('')}</ul>
     </div>
+    ${trendPanel}
+    ${rankPanel}
     ${examPanel}
     ${sumPanel}
     <div class="card-panel st-panel">
@@ -1813,6 +1917,8 @@ function injectStudentStatsStyles(){
     .st-track{ height:10px; border-radius:99px; background:color-mix(in srgb, var(--muted) 18%, var(--card)); overflow:hidden; }
     .st-track i{ display:block; height:100%; border-radius:99px; }
     .st-row small{ color:var(--muted); font-size:12px; }
+    .st-rank-course{ margin-bottom:20px; }
+    .st-rank-course:last-of-type{ margin-bottom:0; }
     .st-miss{ display:flex; gap:10px; align-items:flex-start; padding:9px 0; border-top:1px solid var(--border); font-size:13.5px; line-height:1.7; }
     .st-miss-n{ flex-shrink:0; font-weight:800; color:#ef4444; min-width:34px; }
     .st-days{ display:flex; gap:8px; align-items:flex-end; height:210px; }
