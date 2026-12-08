@@ -1810,13 +1810,30 @@ function studentStatsInsights(s){
 function studentStatsHtml(s){
   const card = (icon, val, label, sub) => `<div class="st-card"><div class="st-ic">${icon}</div><b>${val}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const firstSub = s.firstTotal ? `${s.firstCorrect} من ${s.firstTotal} سؤال` : 'لا توجد أسئلة محلولة بعد';
-  const cards = `<div class="st-grid">
-    ${card('🎬', s.lecturesDone, 'محاضرة منجزة', s.totalLectures ? `من أصل ${s.totalLectures} محاضرة في دوراتك` : '')}
-    ${card('✅', s.firstPct === null ? '—' : s.firstPct + '%', 'صح من أول مرة', firstSub)}
+  /* المقدمة: ترحيب + جملة عن المستوى + السلسلة */
+  const firstName = String((state.session && state.session.name) || '').trim().split(/\s+/)[0];
+  const lead = s.firstTotal < 5 ? 'حلّ كم سؤال من بنك الأسئلة وبيبدأ تحليل مستواك يظهر هون.'
+    : (s.firstPct >= 80 ? 'مستواك ممتاز، حافظ على نفس الوتيرة.'
+    : (s.firstPct >= 60 ? 'مستواك جيد، وشوية مراجعة لنقاط ضعفك بترفعه أكثر.'
+    : 'ابدأ بمراجعة نقاط ضعفك وبعدها ارجع للأسئلة، وبتلاحظ الفرق.'));
+  const intro = `<div class="st-intro">
+    <div><h3>أهلًا${firstName ? ` <span class="i18n-skip">${escapeHtml(firstName)}</span>` : ''} 👋</h3><p>${lead}</p></div>
+    <div class="st-streak"><b>🔥 ${s.streak}</b><span>يوم متتالي</span>
+      <small>${s.longestStreak ? `أطول سلسلة: ${s.longestStreak}${s.streak && !s.activeToday ? '، ادخل اليوم لتحافظ عليها' : ''}` : 'ابدأ اليوم أول يوم'}</small></div>
+  </div>`;
+
+  /* مربع كبير يسار + أربع مربعات يمين */
+  const lecPct = s.totalLectures ? Math.min(100, Math.round(s.lecturesDone / s.totalLectures * 100)) : 0;
+  const cards = `<div class="st-bento">
+    ${card('🎬', s.lecturesDone, 'محاضرة منجزة', s.totalLectures ? `من أصل ${s.totalLectures} (${lecPct}%)` : '')}
     ${card('📝', s.firstTotal, 'سؤال مختلف تم حلّه', s.attemptsTotal > s.firstTotal ? `${s.attemptsTotal} محاولة بالمجموع` : '')}
-    ${card('🏆', s.examAvg === null ? '—' : s.examAvg + '%', 'متوسط الاختبارات', s.exams.length ? `${s.exams.length} اختبار مسلَّم${s.examsPending ? ` — ${s.examsPending} بانتظار إعلان النتيجة` : ''}` : 'لم تسلّم أي اختبار بعد')}
-    ${card('🔥', s.streak, 'يوم متتالي', s.longestStreak ? `أطول سلسلة: ${s.longestStreak} يوم${s.streak && !s.activeToday ? ' — ادخل اليوم لتحافظ عليها' : ''}` : 'ابدأ اليوم أول يوم')}
+    ${card('🏆', s.examAvg === null ? '—' : s.examAvg + '%', 'متوسط الاختبارات', s.exams.length ? `${s.exams.length} اختبار مسلَّم${s.examsPending ? `، ${s.examsPending} بانتظار النتيجة` : ''}` : 'لم تسلّم أي اختبار بعد')}
     ${card('📄', s.sumTotal, 'ملخص', s.sumTotal ? `${s.sumManual} كتبتها بنفسك${s.sumAi ? ` + ${s.sumAi} بالذكاء الاصطناعي` : ''}` : 'لم تضف ملخصات بعد')}
+    <div class="st-card st-big">
+      <span>صح من أول مرة</span>
+      <div class="st-ring" style="--p:${s.firstPct || 0}"><b>${s.firstPct === null ? '—' : s.firstPct + '%'}</b></div>
+      <small>${firstSub}</small>
+    </div>
   </div>`;
 
   const examRows = s.exams.slice(0,6).map(x=>{
@@ -1876,25 +1893,24 @@ function studentStatsHtml(s){
 
   return `
     ${failNote}
+    ${intro}
     ${cards}
-    <div class="card-panel st-panel">
-      <h3>🧠 تحليل أدائك</h3>
-      <ul class="st-insights">${studentStatsInsights(s).map(t=>`<li>${t}</li>`).join('')}</ul>
+    <h3 class="st-heading">🧠 تحليل أدائك</h3>
+    <ul class="st-insights">${studentStatsInsights(s).map(t=>`<li>${t}</li>`).join('')}</ul>
+    <div class="st-two">${trendPanel}${rankPanel}</div>
+    <div class="st-two">
+      <div class="card-panel st-panel">
+        <h3>🎯 نقاط الضعف حسب المحاضرة</h3>
+        ${weakHtml}
+        ${missedHtml ? `<h4 class="st-sub">الأسئلة الأكثر خطأً</h4>${missedHtml}` : ''}
+      </div>
+      <div class="card-panel st-panel">
+        <h3>📅 أكثر الأيام نشاطًا</h3>
+        <p class="sub" style="margin:0 0 14px;">محاضرات وأسئلة واختبارات وملخصات حسب يوم الأسبوع</p>
+        ${s.maxDay ? `<div class="st-days">${bars}</div>` : `<p class="sub" style="margin:0;">لا يوجد نشاط مسجّل بعد. ابدأ بحل أسئلة أو إنهاء محاضرة وسيظهر الرسم هنا.</p>`}
+      </div>
     </div>
-    ${trendPanel}
-    ${rankPanel}
-    ${examPanel}
-    ${sumPanel}
-    <div class="card-panel st-panel">
-      <h3>🎯 نقاط الضعف حسب المحاضرة</h3>
-      ${weakHtml}
-      ${missedHtml ? `<h4 class="st-sub">الأسئلة الأكثر خطأً</h4>${missedHtml}` : ''}
-    </div>
-    <div class="card-panel st-panel">
-      <h3>📅 أكثر الأيام نشاطًا</h3>
-      <p class="sub" style="margin:0 0 14px;">عدد النشاطات (محاضرات منجزة + أسئلة محلولة + اختبارات + ملخصات) في كل يوم من أيام الأسبوع</p>
-      ${s.maxDay ? `<div class="st-days">${bars}</div>` : `<p class="sub" style="margin:0;">لا يوجد نشاط مسجّل بعد. ابدأ بحل أسئلة أو إنهاء محاضرة وسيظهر الرسم هنا.</p>`}
-    </div>`;
+    <div class="st-two">${examPanel}${sumPanel}</div>`;
 }
 
 function injectStudentStatsStyles(){
@@ -1902,13 +1918,33 @@ function injectStudentStatsStyles(){
   const style = document.createElement('style');
   style.id = 'studentStatsStyles';
   style.textContent = `
-    .st-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:14px; margin-bottom:18px; }
-    .st-card{ background:var(--card); border:1px solid var(--border); border-radius:16px; padding:18px 16px; display:flex; flex-direction:column; gap:4px; }
+    .st-intro{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; padding:24px; margin-bottom:14px; border-radius:20px; color:#fff; background:color-mix(in srgb, var(--teal) 70%, #06141f); }
+    .st-intro h3{ margin:0 0 6px; font-size:22px; color:inherit; }
+    .st-intro p{ margin:0; font-size:14.5px; line-height:1.8; color:inherit; }
+    .st-streak{ display:flex; flex-direction:column; align-items:center; text-align:center; padding:12px 22px; border-radius:16px; background:rgba(255,255,255,.14); }
+    .st-streak b{ font-size:28px; }
+    .st-streak span{ font-weight:800; font-size:13px; }
+    .st-streak small{ font-size:11.5px; }
+    .st-bento{ display:grid; grid-template-columns:1fr 1fr 1.5fr; grid-template-areas:"a b big" "c d big"; gap:14px; }
+    .st-bento > :nth-child(1){ grid-area:a; }
+    .st-bento > :nth-child(2){ grid-area:b; }
+    .st-bento > :nth-child(3){ grid-area:c; }
+    .st-bento > :nth-child(4){ grid-area:d; }
+    .st-card{ background:var(--card); border:1px solid var(--border); border-radius:18px; padding:18px 16px; display:flex; flex-direction:column; gap:4px; min-width:0; }
     .st-card .st-ic{ font-size:24px; }
     .st-card b{ font-size:30px; line-height:1.2; color:var(--teal); }
     .st-card span{ font-weight:800; font-size:14px; }
     .st-card small{ color:var(--muted); font-size:12px; line-height:1.6; }
-    .st-panel{ margin-top:18px; padding:22px; }
+    .st-big{ grid-area:big; align-items:center; justify-content:center; text-align:center; gap:14px; }
+    .st-big span{ font-size:17px; }
+    .st-ring{ width:180px; height:180px; border-radius:50%; display:grid; place-items:center; background:radial-gradient(closest-side, var(--card) 78%, transparent 79%), conic-gradient(var(--teal) calc(var(--p) * 1%), color-mix(in srgb, var(--muted) 18%, var(--card)) 0); }
+    .st-ring b{ font-size:44px; }
+    .st-heading{ font-size:17px; margin:26px 0 12px; }
+    .st-insights{ list-style:none; margin:0; padding:0; display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:14px; line-height:1.9; }
+    .st-insights li{ background:var(--card); border:1px solid var(--border); border-inline-start:4px solid var(--teal); border-radius:12px; padding:12px 16px; }
+    .st-insights li:last-child:nth-child(odd){ grid-column:1 / -1; }
+    .st-two{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:14px; }
+    .st-two > .st-panel{ margin:0; padding:22px; min-width:0; }
     .st-panel h3{ font-size:17px; margin:0 0 14px; }
     .st-sub{ font-size:14px; margin:20px 0 10px; }
     .st-insights{ margin:0; padding:0 18px 0 0; display:flex; flex-direction:column; gap:10px; font-size:14.5px; line-height:1.9; }
@@ -1929,6 +1965,10 @@ function injectStudentStatsStyles(){
     .st-day.top .st-day-track i{ background:var(--teal); }
     .st-day.top em{ color:var(--teal); }
     .st-day span{ font-size:11.5px; font-weight:700; white-space:nowrap; }
+    @media (max-width:760px){
+      .st-bento{ grid-template-columns:1fr 1fr; grid-template-areas:"big big" "a b" "c d"; }
+      .st-insights, .st-two{ grid-template-columns:minmax(0,1fr); }
+    }
     @media (max-width:520px){ .st-days{ gap:4px; } .st-day span{ font-size:10px; } }
   `;
   document.head.appendChild(style);
