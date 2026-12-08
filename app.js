@@ -378,7 +378,7 @@ const I18N_PAIRS = [
   ['ملخصاتي','My Summaries'], ['إضافة ملخص','Add Summary'], ['لا توجد ملخصات بعد','No summaries yet'],
   ['ابدأ بإضافة أول ملخص خاص بك ليبقى محفوظًا في حسابك.','Add your first summary and keep it saved in your account.'],
   ['أضف ملخصاتك الخاصة واحتفظ بها في حسابك','Add your own summaries and keep them saved in your account'],
-  ['مساحة الطالب','Student Space'], ['تسجيل الدخول','Login'], ['خروج','Logout'],
+  ['مساحة الطالب','Student Space'], ['إحصائياتي','My Stats'], ['تابع محاضراتك ودقّتك في الأسئلة ونتائجك وأكثر أيامك نشاطًا','Track your lectures, question accuracy, results and most active days'], ['تسجيل الدخول','Login'], ['خروج','Logout'],
   ['→ العودة إلى مساحة الطالب','→ Back to Student Space'],
   ['تحميل التطبيق','Download App'], ['الوضع الليلي','Dark Mode'], ['فتح القائمة','Open Menu'],
   ['متوفر لأجهزة الأندرويد فقط','Available for Android devices only'],
@@ -1589,6 +1589,273 @@ function courseProgress(courseId){
   return { watched, total, pct };
 }
 
+/* =========================================================
+   STUDENT STATS — إحصائياتي (مساحة الطالب)
+   - الأسئلة: كل إجابة تُسجَّل بجدول question_attempts، والسيرفر هو اللي بيحدد is_first (أول محاولة للطالب على هالسؤال).
+   - الاختبارات: من الدالة my_exam_stats (بترجّع فقط اختبارات الطالب المسلَّمة، والدرجة ما بتظهر إلا بعد ما المشرف يعلن النتائج).
+   - الملخصات: من state.summaries (ملخصات الطالب نفسه).
+   - النشاط: محاضرات منتهية + محاولات الأسئلة + اختبارات مسلَّمة + ملخصات مضافة، موزّعة على أيام الأسبوع.
+   ========================================================= */
+function recordQuizAttempt(q){
+  try{
+    if(!supabaseClient || !state.session || state.session.type !== 'student') return;
+    if((q.type || 'mcq') === 'written') return;
+    quiz.recorded = quiz.recorded || {};
+    if(quiz.recorded[q.id]) return;
+    if(!isQuestionAnswered(q)) return;
+    const ok = isQuestionCorrect(q);
+    if(ok === null) return;
+    quiz.recorded[q.id] = true;
+    supabaseClient.from('question_attempts').insert({
+      question_id: String(q.id), course_id: q.courseId || null, lecture_id: q.lectureId || null, is_correct: !!ok
+    }).then(({ error })=>{ if(error) console.error('record attempt failed', error); });
+  }catch(e){ console.error('recordQuizAttempt failed', e); }
+}
+
+async function loadStudentStats(){
+  let attempts = [], attemptsFailed = false;
+  try{
+    attempts = await fetchAllRows('question_attempts', 'question_id,course_id,lecture_id,is_correct,is_first,created_at', 'id');
+  }catch(e){ console.error('load attempts failed (هل شغّلت ملف student-stats.sql؟)', e); attemptsFailed = true; }
+  let progress = [];
+  let r = await supabaseClient.from('lecture_progress').select('lecture_id,created_at').limit(5000);
+  if(r.error) r = await supabaseClient.from('lecture_progress').select('lecture_id').limit(5000);
+  progress = r.data || [];
+  let exams = [], examsFailed = false;
+  try{
+    const er = await supabaseClient.rpc('my_exam_stats');
+    if(er.error) throw er.error;
+    exams = er.data || [];
+  }catch(e){ console.error('load exam stats failed (هل شغّلت ملف student-stats.sql؟)', e); examsFailed = true; }
+  return { attempts, attemptsFailed, progress, exams, examsFailed };
+}
+
+const ST_DAY_ORDER = [6,0,1,2,3,4,5];
+const ST_DAY_NAMES = { 6:'السبت', 0:'الأحد', 1:'الاثنين', 2:'الثلاثاء', 3:'الأربعاء', 4:'الخميس', 5:'الجمعة' };
+
+function computeStudentStats(raw){
+  const lecById = new Map(state.lectures.map(l=>[l.id, l]));
+  const courseById = new Map(state.courses.map(c=>[c.id, c]));
+  const lecCount = {};
+  state.lectures.forEach(l=>{ if(!l.hidden) lecCount[l.courseId] = (lecCount[l.courseId]||0) + 1; });
+
+  const myCourseIds = [...new Set(state.enrollments.filter(e=>e.phone===state.session.phone).map(e=>e.courseId))];
+  const totalLectures = myCourseIds.reduce((s,id)=> s + (lecCount[id]||0), 0);
+
+  let lecturesDone = 0;
+  (raw.progress||[]).forEach(p=>{
+    const l = lecById.get(p.lecture_id);
+    if(l && !l.hidden) lecturesDone++;
+  });
+
+  const att = raw.attempts || [];
+  const first = att.filter(a=>a.is_first);
+  const firstCorrect = first.filter(a=>a.is_correct).length;
+  const firstPct = first.length ? Math.round(firstCorrect / first.length * 100) : null;
+  const allCorrect = att.filter(a=>a.is_correct).length;
+  const allPct = att.length ? Math.round(allCorrect / att.length * 100) : null;
+
+  /* نقاط القوة/الضعف حسب المحاضرة (أو الدورة إن كان السؤال بدون محاضرة) */
+  const groups = {};
+  att.forEach(a=>{
+    const key = a.lecture_id ? 'l:'+a.lecture_id : 'c:'+(a.course_id||'');
+    const g = groups[key] || (groups[key] = { key, lectureId:a.lecture_id, courseId:a.course_id, total:0, correct:0 });
+    g.total++; if(a.is_correct) g.correct++;
+  });
+  const labelOf = (g)=>{
+    const l = g.lectureId ? lecById.get(g.lectureId) : null;
+    const c = courseById.get(g.courseId || (l && l.courseId));
+    if(l) return (l.title || 'محاضرة') + (c ? ' — ' + c.title : '');
+    return c ? 'أسئلة عامة — ' + c.title : 'أسئلة عامة';
+  };
+  const ranked = Object.values(groups).filter(g=>g.total >= 3)
+    .map(g=>({ ...g, pct: Math.round(g.correct/g.total*100), label: labelOf(g) }));
+  const weak = ranked.filter(g=>g.pct < 70).sort((a,b)=>a.pct-b.pct || b.total-a.total).slice(0,5);
+  const strong = ranked.slice().sort((a,b)=>b.pct-a.pct || b.total-a.total)[0] || null;
+
+  /* الأسئلة الأكثر خطأً */
+  const wrongBy = {};
+  att.forEach(a=>{ if(!a.is_correct) wrongBy[a.question_id] = (wrongBy[a.question_id]||0) + 1; });
+  const qById = new Map(state.questions.map(q=>[String(q.id), q]));
+  const missed = Object.entries(wrongBy).map(([id,n])=>({ id, n, q: qById.get(id) }))
+    .filter(x=>x.q).sort((a,b)=>b.n-a.n).slice(0,5);
+
+  /* الاختبارات: الدرجة تظهر فقط للاختبارات اللي أعلن المشرف نتائجها */
+  const exams = (raw.exams || []).slice().sort((a,b)=> Date.parse(b.submitted_at) - Date.parse(a.submitted_at));
+  const examsReleased = exams.filter(x=>x.released && x.score !== null && x.score !== undefined);
+  const examAvg = examsReleased.length ? Math.round(examsReleased.reduce((t,x)=>t+Number(x.score),0) / examsReleased.length) : null;
+  const examBest = examsReleased.length ? Math.max(...examsReleased.map(x=>Number(x.score))) : null;
+  const examsPending = exams.length - examsReleased.length;
+
+  /* الملخصات */
+  const sums = state.summaries || [];
+  const sumAi = sums.filter(x=>x.aiGenerated).length;
+  const sumLast = sums.length ? Math.max(...sums.map(x=>Number(x.createdAt)||0)) : 0;
+
+  /* النشاط حسب أيام الأسبوع */
+  const days = [0,0,0,0,0,0,0];
+  const bump = (iso)=>{ if(!iso) return; const d = new Date(iso); if(!isNaN(d)) days[d.getDay()]++; };
+  att.forEach(a=>bump(a.created_at));
+  (raw.progress||[]).forEach(p=>bump(p.created_at));
+  exams.forEach(x=>bump(x.submitted_at));
+  sums.forEach(x=>bump(x.createdAt));
+  const maxDay = Math.max(...days);
+  const topDay = maxDay > 0 ? days.indexOf(maxDay) : null;
+
+  return { lecturesDone, totalLectures, firstTotal:first.length, firstCorrect, firstPct, allPct,
+    attemptsTotal: att.length, weak, strong, missed, days, maxDay, topDay, attemptsFailed: !!raw.attemptsFailed,
+    exams, examsReleased, examAvg, examBest, examsPending, examsFailed: !!raw.examsFailed,
+    sumTotal: sums.length, sumAi, sumManual: sums.length - sumAi, sumLast };
+}
+
+function stBarColor(p){ return p < 50 ? '#ef4444' : (p < 70 ? '#f59e0b' : 'var(--teal)'); }
+
+function studentStatsInsights(s){
+  const out = [];
+  if(s.firstTotal < 5){
+    out.push('حلّ على الأقل ٥ أسئلة من بنك الأسئلة حتى يظهر لك تحليل أدق لمستواك.');
+  } else {
+    const lvl = s.firstPct >= 80 ? 'ممتاز 👏' : (s.firstPct >= 60 ? 'جيد، وفيه مجال للتحسين' : 'يحتاج مراجعة أكثر قبل حل الأسئلة');
+    out.push(`نسبة إجاباتك الصحيحة من أول مرة <b>${s.firstPct}%</b> — مستواك ${lvl}.`);
+    if(s.allPct !== null && s.allPct - s.firstPct >= 5) out.push('أداؤك يتحسّن عند إعادة المحاولة، يعني المراجعة بتفيدك — كرّر الأسئلة اللي غلطت فيها.');
+  }
+  if(s.weak.length) out.push(`أضعف نقطة: <b>${escapeHtml(s.weak[0].label)}</b> (${s.weak[0].pct}% صح من ${s.weak[0].total} محاولة). ابدأ مراجعتك منها.`);
+  else if(s.firstTotal >= 5) out.push('ما في محاضرة نسبتك فيها أقل من 70% — استمر!');
+  if(s.strong && s.strong.pct >= 70) out.push(`أقوى نقطة: <b>${escapeHtml(s.strong.label)}</b> (${s.strong.pct}%).`);
+  if(s.examAvg !== null) out.push(`متوسط نتائجك بالاختبارات <b>${s.examAvg}%</b>${s.examBest !== null ? ` وأعلى نتيجة <b>${s.examBest}%</b>` : ''}${s.firstPct !== null && s.firstTotal >= 5 ? (s.examAvg >= s.firstPct ? ' — أداؤك بالاختبارات الرسمية أفضل من تدريبك بالبنك 👏' : ' — أداؤك بالاختبارات أقل من تدريبك بالبنك، جرّب تتدرب بوضع الاختبار.') : ''}.`);
+  if(s.sumTotal) out.push(`عندك <b>${s.sumTotal}</b> ملخص${s.sumAi ? ` (منها ${s.sumAi} بالذكاء الاصطناعي)` : ''}. ${s.sumManual ? 'ملخصاتك اللي كتبتها بنفسك بتثبّت المعلومة أكثر.' : 'جرّب تكتب ملخص بنفسك لأي محاضرة، بيثبّت المعلومة أكثر.'}`);
+  if(s.topDay !== null) out.push(`أكثر يوم بتنشط فيه: <b>${ST_DAY_NAMES[s.topDay]}</b>.`);
+  return out;
+}
+
+function studentStatsHtml(s){
+  const card = (icon, val, label, sub) => `<div class="st-card"><div class="st-ic">${icon}</div><b>${val}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const firstSub = s.firstTotal ? `${s.firstCorrect} من ${s.firstTotal} سؤال` : 'لا توجد أسئلة محلولة بعد';
+  const cards = `<div class="st-grid">
+    ${card('🎬', s.lecturesDone, 'محاضرة منجزة', s.totalLectures ? `من أصل ${s.totalLectures} محاضرة في دوراتك` : '')}
+    ${card('✅', s.firstPct === null ? '—' : s.firstPct + '%', 'صح من أول مرة', firstSub)}
+    ${card('📝', s.firstTotal, 'سؤال مختلف تم حلّه', s.attemptsTotal > s.firstTotal ? `${s.attemptsTotal} محاولة بالمجموع` : '')}
+    ${card('🏆', s.examAvg === null ? '—' : s.examAvg + '%', 'متوسط الاختبارات', s.exams.length ? `${s.exams.length} اختبار مسلَّم${s.examsPending ? ` — ${s.examsPending} بانتظار إعلان النتيجة` : ''}` : 'لم تسلّم أي اختبار بعد')}
+    ${card('📄', s.sumTotal, 'ملخص', s.sumTotal ? `${s.sumManual} كتبتها بنفسك${s.sumAi ? ` + ${s.sumAi} بالذكاء الاصطناعي` : ''}` : 'لم تضف ملخصات بعد')}
+  </div>`;
+
+  const examRows = s.exams.slice(0,6).map(x=>{
+    const shown = x.released && x.score !== null && x.score !== undefined;
+    const pct = shown ? Math.round(Number(x.score)) : 0;
+    const d = x.submitted_at ? new Date(x.submitted_at).toLocaleDateString('ar-JO') : '';
+    return `<div class="st-row"><div class="st-row-top"><span class="i18n-skip">${escapeHtml(x.title || 'اختبار')}</span><b>${shown ? pct + '%' : '⏳'}</b></div>
+      ${shown ? `<div class="st-track"><i style="width:${pct}%; background:${stBarColor(pct)};"></i></div>` : ''}
+      <small>${shown ? `${x.correct} صح من ${x.gradable}` : 'بانتظار إعلان النتيجة'}${d ? ' · ' + d : ''}</small></div>`;
+  }).join('');
+  const examPanel = `<div class="card-panel st-panel"><h3>📝 نتائجك بالاختبارات</h3>${
+    s.examsFailed ? `<p class="sub" style="margin:0;">تعذّر تحميل نتائج الاختبارات حاليًا.</p>`
+    : (examRows || `<p class="sub" style="margin:0;">ما سلّمت أي اختبار بعد. نتائجك بتظهر هون بعد ما المشرف يعلنها.</p>`)}</div>`;
+  const sumPanel = `<div class="card-panel st-panel"><h3>📄 إنجازك بالملخصات</h3>${
+    s.sumTotal ? `<p style="margin:0; font-size:14.5px; line-height:1.9;">أضفت <b>${s.sumTotal}</b> ملخص${s.sumLast ? ` — آخر واحد بتاريخ <b>${new Date(s.sumLast).toLocaleDateString('ar-JO')}</b>` : ''}.<br>✍️ كتبتها بنفسك: <b>${s.sumManual}</b> &nbsp;·&nbsp; 🤖 بالذكاء الاصطناعي: <b>${s.sumAi}</b></p>`
+    : `<p class="sub" style="margin:0;">لسا ما أضفت ملخصات. من <a href="/my-summaries" style="color:var(--teal); font-weight:800;">ملخصاتي</a> ابدأ بأول ملخص.</p>`}</div>`;
+
+  const failNote = s.attemptsFailed ? `<div class="form-msg error" style="margin-bottom:14px;">تعذّر تحميل إحصائيات الأسئلة حاليًا. حاول مرة ثانية لاحقًا.</div>` : '';
+
+  const weakHtml = s.weak.length ? s.weak.map(g=>`
+    <div class="st-row"><div class="st-row-top"><span class="i18n-skip">${escapeHtml(g.label)}</span><b>${g.pct}%</b></div>
+    <div class="st-track"><i style="width:${g.pct}%; background:${stBarColor(g.pct)};"></i></div>
+    <small>${g.correct} صح من ${g.total} محاولة</small></div>`).join('')
+    : `<p class="sub" style="margin:0;">${s.attemptsTotal >= 3 ? 'ما في نقاط ضعف واضحة حاليًا 👌' : 'تظهر نقاط الضعف بعد ما تحل ٣ محاولات على الأقل من نفس المحاضرة.'}</p>`;
+
+  const missedHtml = s.missed.length ? s.missed.map(m=>`
+    <div class="st-miss"><span class="st-miss-n">${m.n}×</span>
+    <span class="i18n-skip" dir="ltr" style="text-align:left;">${escapeHtml(String(m.q.question || '').slice(0, 110))}${String(m.q.question||'').length > 110 ? '…' : ''}</span></div>`).join('') : '';
+
+  const bars = ST_DAY_ORDER.map(d=>{
+    const v = s.days[d];
+    const h = s.maxDay ? Math.max(v ? 6 : 0, Math.round(v / s.maxDay * 100)) : 0;
+    return `<div class="st-day ${d===s.topDay ? 'top' : ''}"><em>${v}</em><div class="st-day-track"><i style="height:${h}%"></i></div><span>${ST_DAY_NAMES[d]}</span></div>`;
+  }).join('');
+
+  return `
+    ${failNote}
+    ${cards}
+    <div class="card-panel st-panel">
+      <h3>🧠 تحليل أدائك</h3>
+      <ul class="st-insights">${studentStatsInsights(s).map(t=>`<li>${t}</li>`).join('')}</ul>
+    </div>
+    ${examPanel}
+    ${sumPanel}
+    <div class="card-panel st-panel">
+      <h3>🎯 نقاط الضعف حسب المحاضرة</h3>
+      ${weakHtml}
+      ${missedHtml ? `<h4 class="st-sub">الأسئلة الأكثر خطأً</h4>${missedHtml}` : ''}
+    </div>
+    <div class="card-panel st-panel">
+      <h3>📅 أكثر الأيام نشاطًا</h3>
+      <p class="sub" style="margin:0 0 14px;">عدد النشاطات (محاضرات منجزة + أسئلة محلولة + اختبارات + ملخصات) في كل يوم من أيام الأسبوع</p>
+      ${s.maxDay ? `<div class="st-days">${bars}</div>` : `<p class="sub" style="margin:0;">لا يوجد نشاط مسجّل بعد. ابدأ بحل أسئلة أو إنهاء محاضرة وسيظهر الرسم هنا.</p>`}
+    </div>`;
+}
+
+function injectStudentStatsStyles(){
+  if(document.getElementById('studentStatsStyles')) return;
+  const style = document.createElement('style');
+  style.id = 'studentStatsStyles';
+  style.textContent = `
+    .st-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:14px; margin-bottom:18px; }
+    .st-card{ background:var(--card); border:1px solid var(--border); border-radius:16px; padding:18px 16px; display:flex; flex-direction:column; gap:4px; }
+    .st-card .st-ic{ font-size:24px; }
+    .st-card b{ font-size:30px; line-height:1.2; color:var(--teal); }
+    .st-card span{ font-weight:800; font-size:14px; }
+    .st-card small{ color:var(--muted); font-size:12px; line-height:1.6; }
+    .st-panel{ margin-top:18px; padding:22px; }
+    .st-panel h3{ font-size:17px; margin:0 0 14px; }
+    .st-sub{ font-size:14px; margin:20px 0 10px; }
+    .st-insights{ margin:0; padding:0 18px 0 0; display:flex; flex-direction:column; gap:10px; font-size:14.5px; line-height:1.9; }
+    .st-row{ margin-bottom:14px; }
+    .st-row-top{ display:flex; justify-content:space-between; gap:10px; font-size:14px; margin-bottom:6px; }
+    .st-track{ height:10px; border-radius:99px; background:color-mix(in srgb, var(--muted) 18%, var(--card)); overflow:hidden; }
+    .st-track i{ display:block; height:100%; border-radius:99px; }
+    .st-row small{ color:var(--muted); font-size:12px; }
+    .st-miss{ display:flex; gap:10px; align-items:flex-start; padding:9px 0; border-top:1px solid var(--border); font-size:13.5px; line-height:1.7; }
+    .st-miss-n{ flex-shrink:0; font-weight:800; color:#ef4444; min-width:34px; }
+    .st-days{ display:flex; gap:8px; align-items:flex-end; height:210px; }
+    .st-day{ flex:1; display:flex; flex-direction:column; align-items:center; gap:6px; height:100%; min-width:0; }
+    .st-day em{ font-style:normal; font-size:12px; font-weight:800; color:var(--muted); }
+    .st-day-track{ flex:1; width:100%; display:flex; align-items:flex-end; }
+    .st-day-track i{ display:block; width:100%; border-radius:8px 8px 0 0; background:color-mix(in srgb, var(--teal) 35%, var(--card)); min-height:0; }
+    .st-day.top .st-day-track i{ background:var(--teal); }
+    .st-day.top em{ color:var(--teal); }
+    .st-day span{ font-size:11.5px; font-weight:700; white-space:nowrap; }
+    @media (max-width:520px){ .st-days{ gap:4px; } .st-day span{ font-size:10px; } }
+  `;
+  document.head.appendChild(style);
+}
+
+function pageStudentStats(){
+  if(!state.session || state.session.type !== 'student'){
+    return `<section class="section"><div class="container"><div class="empty-state"><h3>سجّل الدخول أولًا</h3><p>الإحصائيات متاحة فقط للطلاب المسجّلين. <a href="/login" style="color:var(--teal); font-weight:800;">تسجيل الدخول</a></p></div></div></section>`;
+  }
+  return `
+  <section class="section">
+    <div class="container">
+      <div style="margin-bottom:18px;"><a href="/student-space" class="btn small">→ العودة إلى مساحة الطالب</a></div>
+      <div class="toolbar"><h2>📊 إحصائياتي</h2></div>
+      <div id="studentStatsBody"><div class="empty-state"><p>جارِ تحميل إحصائياتك...</p></div></div>
+    </div>
+  </section>`;
+}
+
+async function bindStudentStats(){
+  injectStudentStatsStyles();
+  if(!supabaseClient || !document.getElementById('studentStatsBody')) return;
+  let html;
+  try{
+    html = studentStatsHtml(computeStudentStats(await loadStudentStats()));
+  }catch(e){
+    console.error('student stats failed', e);
+    html = `<div class="empty-state"><h3>تعذّر تحميل الإحصائيات</h3><p>حاول مرة ثانية بعد قليل.</p></div>`;
+  }
+  const box = document.getElementById('studentStatsBody');
+  if(box) box.innerHTML = html;
+}
+
 function majorEmblem(major){
   return major === 'طب الأسنان' ? '🦷' : '🩺';
 }
@@ -2595,6 +2862,11 @@ function pageStudentSpace(){
           <div style="font-size:30px; margin-bottom:10px;">❓</div>
           <b>بنك الأسئلة</b>
           <span>ابدأ اختبارًا من بنك الأسئلة حسب دوراتك</span>
+        </a>
+        <a href="/student-stats" class="option-card" style="text-decoration:none; display:block;">
+          <div style="font-size:30px; margin-bottom:10px;">📊</div>
+          <b>إحصائياتي</b>
+          <span>تابع محاضراتك ودقّتك في الأسئلة ونتائجك وأكثر أيامك نشاطًا</span>
         </a>
         <a href="/my-summaries" class="option-card" style="text-decoration:none; display:block;">
           <div style="font-size:30px; margin-bottom:10px;">${ICONS.note}</div>
@@ -3806,6 +4078,7 @@ function bankConfirmFinish(){
     <div class="modal-actions"><button class="btn small" id="quizBackToQuiz">العودة للأسئلة</button><button class="btn teal solid small" id="quizConfirmSubmit">تسليم الآن</button></div>`);
   document.getElementById('quizBackToQuiz').addEventListener('click', closeModal);
   document.getElementById('quizConfirmSubmit').addEventListener('click', ()=>{
+    quiz.pool.forEach(recordQuizAttempt);
     closeModal(); quiz.step = 'results'; render().then(()=> scrollToQuizTop());
   });
   document.querySelectorAll('[data-quiz-jump]').forEach(b => b.addEventListener('click', ()=>{
@@ -8484,6 +8757,9 @@ function updateSeoMeta(route){
     case 'student-settings':
       setPageMeta({ title: 'إعدادات الحساب', noindex: true });
       break;
+    case 'student-stats':
+      setPageMeta({ title: 'إحصائياتي', noindex: true });
+      break;
     case 'admin-analytics':
       setPageMeta({ title: 'إحصائيات الإدارة', noindex: true });
       break;
@@ -8544,6 +8820,7 @@ async function render(){
       case 'ai-summary': html = pageAiSummary(); break;
       case 'student-space': html = pageStudentSpace(); break;
       case 'student-settings': html = pageStudentSettings(); break;
+      case 'student-stats': html = pageStudentStats(); break;
       case 'bank': html = pageBank(); break;
       case 'library': html = pageLibrary(); break;
       case 'store': html = pageStore(); break;
@@ -13749,7 +14026,7 @@ function bindPageEvents(route){
           btn.addEventListener('click', ()=>{
             if(quiz.answers[q.id] !== undefined && quiz.mode === 'study') return;
             quiz.answers[q.id] = Number(btn.dataset.answer);
-            if(quiz.mode === 'study') fetchQuestionStats(q, quiz.answers[q.id]);
+            if(quiz.mode === 'study'){ fetchQuestionStats(q, quiz.answers[q.id]); recordQuizAttempt(q); }
             render();
           });
         });
@@ -14077,6 +14354,7 @@ function bindPageEvents(route){
     });
   }
 
+  if(route === 'student-stats'){ bindStudentStats(); }
   if(route === 'student-settings'){
     const fileInput = document.getElementById('avatarInput');
     const chooseBtn = document.getElementById('chooseAvatarBtn');
@@ -14161,7 +14439,7 @@ function startQuiz(){
   pool = pool.filter(q => !q.lectureId || (isLectureIncluded(q.lectureId) && isLectureAccessibleForBank(q.lectureId)));
   pool = shuffleArr(pool);
   if(quiz.count) pool = pool.slice(0, quiz.count);
-  quiz.pool = pool; quiz.idx = 0; quiz.answers = {}; quiz.revealed = {}; quiz.revealedWritten = {}; quiz.flagged = {}; quiz.stats = {};
+  quiz.pool = pool; quiz.idx = 0; quiz.answers = {}; quiz.revealed = {}; quiz.revealedWritten = {}; quiz.flagged = {}; quiz.stats = {}; quiz.recorded = {};
   quiz.step = pool.length ? 'running' : 'no-questions';
   render().then(()=> scrollToQuizTop());
 }
