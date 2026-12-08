@@ -378,7 +378,7 @@ const I18N_PAIRS = [
   ['ملخصاتي','My Summaries'], ['إضافة ملخص','Add Summary'], ['لا توجد ملخصات بعد','No summaries yet'],
   ['ابدأ بإضافة أول ملخص خاص بك ليبقى محفوظًا في حسابك.','Add your first summary and keep it saved in your account.'],
   ['أضف ملخصاتك الخاصة واحتفظ بها في حسابك','Add your own summaries and keep them saved in your account'],
-  ['مساحة الطالب','Student Space'], ['إحصائياتي','My Stats'], ['تابع محاضراتك ودقّتك في الأسئلة ونتائجك وأكثر أيامك نشاطًا','Track your lectures, question accuracy, results and most active days'], ['تسجيل الدخول','Login'], ['خروج','Logout'],
+  ['مساحة الطالب','Student Space'], ['إحصائياتي','My Stats'], ['جديد','New'], ['عرض إحصائياتي','View my stats'], ['تابع محاضراتك ودقّتك في الأسئلة ونتائجك وأكثر أيامك نشاطًا','Track your lectures, question accuracy, results and most active days'], ['تسجيل الدخول','Login'], ['خروج','Logout'],
   ['→ العودة إلى مساحة الطالب','→ Back to Student Space'],
   ['تحميل التطبيق','Download App'], ['الوضع الليلي','Dark Mode'], ['فتح القائمة','Open Menu'],
   ['متوفر لأجهزة الأندرويد فقط','Available for Android devices only'],
@@ -2852,6 +2852,20 @@ function pageStudentSpace(){
         </div>
       </div>
 
+      <a href="/student-stats" style="display:flex; align-items:center; gap:18px; flex-wrap:wrap; text-decoration:none; margin:6px 0 18px; padding:22px 24px; border-radius:20px; color:#fff; background:linear-gradient(135deg, var(--teal), var(--navy)); box-shadow:0 10px 28px rgba(0,0,0,.14); position:relative; overflow:hidden;">
+        <div style="font-size:42px; line-height:1; flex-shrink:0;">📊</div>
+        <div style="flex:1; min-width:210px;">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <b style="font-size:20px;">إحصائياتي</b>
+            <span style="background:rgba(255,255,255,.22); padding:2px 11px; border-radius:99px; font-size:11.5px; font-weight:800;">جديد</span>
+          </div>
+          <p style="margin:6px 0 0; opacity:.92; font-size:13.5px; line-height:1.8;">تابع محاضراتك ودقّتك في الأسئلة ونتائجك وأكثر أيامك نشاطًا</p>
+        </div>
+        <div aria-hidden="true" style="display:flex; align-items:flex-end; gap:5px; height:44px; opacity:.55;">
+          <i style="width:8px; height:40%; background:#fff; border-radius:3px;"></i><i style="width:8px; height:70%; background:#fff; border-radius:3px;"></i><i style="width:8px; height:55%; background:#fff; border-radius:3px;"></i><i style="width:8px; height:100%; background:#fff; border-radius:3px;"></i><i style="width:8px; height:65%; background:#fff; border-radius:3px;"></i>
+        </div>
+        <span style="background:#fff; color:var(--navy); font-weight:800; font-size:13.5px; padding:9px 18px; border-radius:99px; flex-shrink:0;">عرض إحصائياتي ←</span>
+      </a>
       <div class="option-cards" style="margin-top:6px;">
         <a href="/my-courses" class="option-card" style="text-decoration:none; display:block;">
           <div style="font-size:30px; margin-bottom:10px;">📘</div>
@@ -2862,11 +2876,6 @@ function pageStudentSpace(){
           <div style="font-size:30px; margin-bottom:10px;">❓</div>
           <b>بنك الأسئلة</b>
           <span>ابدأ اختبارًا من بنك الأسئلة حسب دوراتك</span>
-        </a>
-        <a href="/student-stats" class="option-card" style="text-decoration:none; display:block;">
-          <div style="font-size:30px; margin-bottom:10px;">📊</div>
-          <b>إحصائياتي</b>
-          <span>تابع محاضراتك ودقّتك في الأسئلة ونتائجك وأكثر أيامك نشاطًا</span>
         </a>
         <a href="/my-summaries" class="option-card" style="text-decoration:none; display:block;">
           <div style="font-size:30px; margin-bottom:10px;">${ICONS.note}</div>
