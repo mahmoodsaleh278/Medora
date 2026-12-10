@@ -3720,7 +3720,7 @@ function injectBankQuestionStyles(){
     .q-opt-badge.correct .opt-bar{ background:var(--good); opacity:.18; }
     .q-opt-badge.wrong .opt-bar{ background:var(--danger); opacity:.18; }
     .q-opt-badge .opt-pct{ margin-inline-start:auto; font-weight:800; font-size:13px; color:var(--muted); }
-    .mode-new-badge{ display:inline-block; margin-inline-start:6px; padding:1px 9px; border-radius:999px; background:#dc2626; color:#fff; font-size:11px; font-weight:800; line-height:1.8; vertical-align:middle; }
+    .mode-new-badge{ display:inline-block; margin-inline-start:6px; padding:1px 9px; border-radius:999px; background:var(--teal); color:#fff; font-size:11px; font-weight:800; line-height:1.8; vertical-align:middle; }
   `;
   document.head.appendChild(style);
 }
