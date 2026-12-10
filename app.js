@@ -1351,13 +1351,16 @@ function mapQuestionRow(r){
     question: r.question, type: r.type || 'mcq',
     options: r.options, correctIndex: r.correct_index,
     pairs: r.pairs, modelAnswer: r.model_answer,
-    explanation: r.explanation };
+    explanation: r.explanation,
+    tags: r.tags ?? undefined };
 }
 function questionToRow(q){
-  return { id: q.id, course_id: q.courseId, lecture_id: q.lectureId, nature: q.nature,
+  const row = { id: q.id, course_id: q.courseId, lecture_id: q.lectureId, nature: q.nature,
     question: q.question, explanation: q.explanation, type: q.type || 'mcq',
     options: q.options ?? null, correct_index: (q.correctIndex ?? null),
     pairs: q.pairs ?? null, model_answer: q.modelAnswer ?? null };
+  if(Array.isArray(q.tags)) row.tags = q.tags; /* لا يُرسل العمود إلا إذا في ملاحظات */
+  return row;
 }
 /* يحوّل خطأ Supabase إلى رسالة مفهومة (مع تلميح بالعربي + الكود + النص الأصلي) بدل رسالة عامة */
 function describeDbError(error){
@@ -3749,6 +3752,20 @@ function shuffledIndices(n, seed){
 
 /* عرض محتوى السؤال (نص فقط، بدون تفاعل) حسب نمطه — تُستخدم في بطاقة إدارة بنك
    الأسئلة و My Notes، حيث الإجابة الصحيحة تظهر دائمًا */
+/* ---------- ملاحظات اختيارية فوق السؤال (المستوى، المصدر...) ---------- */
+const QNOTE_COLORS = [['#ede9fe','#5b21b6'], ['#ffedd5','#9a3412'], ['#dbeafe','#1e40af'], ['#fce7f3','#9d174d'], ['#dcfce7','#166534'], ['#fef9c3','#854d0e']];
+function parseQNotes(v){
+  return (Array.isArray(v) ? v : String(v ?? '').split('|')).map(t => String(t ?? '').trim()).filter(Boolean);
+}
+function qNotesHtml(q){
+  const notes = parseQNotes(q && q.tags);
+  if(!notes.length) return '';
+  return `<div class="i18n-skip" style="display:flex; flex-wrap:wrap; gap:6px; margin:6px 0;">${notes.map((t,i)=>{ const [bg, fg] = QNOTE_COLORS[i % QNOTE_COLORS.length]; return `<span class="q-tag" dir="auto" style="background:${bg}; color:${fg};">${escapeHtml(t)}</span>`; }).join('')}</div>`;
+}
+function qNotesFieldHtml(tags, cls){
+  return `<div class="field"><label>ملاحظات فوق السؤال (اختياري — افصل بينها بـ | )</label><input type="text" name="tags" class="${cls || 'q-notes-input'}" dir="auto" value="${escapeHtml(parseQNotes(tags).join(' | ')).replace(/"/g,'&quot;')}" placeholder="مستوى: صعب | المصدر: Guyton"></div>`;
+}
+
 function questionContentHtml(q){
   const type = q.type || 'mcq';
   if(type === 'written'){
@@ -3767,6 +3784,7 @@ function bankManageQuestionCard(q){
   <div class="q-card">
     <span class="q-tag ${q.nature==='ref'?'ref':'past'}">${natureLabel(q.nature)}</span>
     ${lec ? `<span class="q-tag" style="background:var(--teal-light); color:var(--teal);">${escapeHtml(lec.title)}</span>` : `<span class="q-tag" style="background:var(--bg); color:var(--muted);">سؤال عام</span>`}
+    ${qNotesHtml(q)}
     <div class="q-text i18n-skip" dir="ltr" style="text-align:left;">${renderRichContent(q.question)}</div>
     ${questionContentHtml(q)}
     ${q.explanation ? explainBoxHtml(renderRichContent(q.explanation)) : ''}
@@ -4044,6 +4062,7 @@ function pageMyNotes(){
         ${course ? `<span class="q-tag i18n-skip" style="background:var(--teal-light); color:var(--teal);">${escapeHtml(course.title)}</span>` : '<span></span>'}
         <button type="button" class="btn danger small" data-toggle-save="${q.id}">${ICONS.trash} Remove</button>
       </div>
+      ${qNotesHtml(q)}
       <div class="q-text i18n-skip" dir="ltr" style="text-align:left;">${renderRichContent(q.question)}</div>
       ${questionContentHtml(q)}
       ${q.explanation ? explainBoxHtml(renderRichContent(q.explanation)) : ''}
@@ -4191,6 +4210,7 @@ function pageBankRunning(){
             ${saveBtnHtml}
           </span>
         </div>
+        ${qNotesHtml(q)}
         <div class="quiz-q-text i18n-skip" dir="ltr" style="text-align:left;">${renderRichContent(q.question)}</div>
         ${bodyHtml}
         ${revealed && q.explanation ? explainBoxHtml(renderRichContent(q.explanation)) : ''}
@@ -4292,6 +4312,7 @@ function pageBankResults(){
 
     return `
     <div class="review-item">
+      ${qNotesHtml(q)}
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:10px;">
         <b class="i18n-skip" style="color:var(--ink); font-size:14px; direction:ltr; text-align:left;">${i+1}. ${renderRichContent(q.question)}</b>
         <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
@@ -7250,6 +7271,7 @@ function questionFormFields(defaults, idSuffix){
       ${rteToolbarHtml(explanationEditorId, 'bank')}
       <div class="rte-editor i18n-skip" id="${explanationEditorId}" contenteditable="true" dir="ltr" style="text-align:left;" data-placeholder="Write an explanation shown to the student with the correct answer">${d.explanation||''}</div>
     </div>
+    ${qNotesFieldHtml(d.tags)}
     <div id="questionMsg"></div>
   `;
 }
@@ -7332,6 +7354,8 @@ function modalAddQuestion(defaults){
       id:'q'+Date.now(), courseId:fd.get('courseId'), lectureId: fd.get('lectureId') || null, nature:fd.get('nature'), question:questionContent.html,
       type, explanation: readRichEditor('qExplanationEditor').html,
     };
+    const notes = parseQNotes(fd.get('tags'));
+    if(notes.length) base.tags = notes;
     if(type === 'matching'){
       const r = collectMatchingFromForm();
       if(!r.ok){ msgBox.innerHTML = `<div class="form-msg error">${r.error}</div>`; return; }
@@ -7389,6 +7413,8 @@ function modalEditQuestion(questionId){
     q.question = questionContent.html;
     q.explanation = readRichEditor('qExplanationEditorEdit').html;
     q.type = type;
+    const notes = parseQNotes(fd.get('tags'));
+    if(notes.length || (q.tags && q.tags.length)) q.tags = notes;
     delete q.options; delete q.correctIndex; delete q.pairs; delete q.modelAnswer;
     Object.assign(q, payload);
     const { error } = await supabaseClient.from('questions').update(questionToRow(q)).eq('id', questionId);
@@ -7575,13 +7601,14 @@ const IMPORT_JSON_EXAMPLE = `[
     "question": "What is the normal adult resting heart rate?",
     "options": ["20-40 bpm", "60-100 bpm", "120-160 bpm", "160-200 bpm"],
     "answer": "B",
-    "explanation": "The normal range is 60-100 beats per minute."
+    "explanation": "The normal range is 60-100 beats per minute.",
+    "tags": ["Level: Easy", "Source: Guyton"]
   }
 ]`;
 function importJsonHelpHtml(){
   return `<details style="margin:0 0 14px; font-size:12.5px;"><summary style="cursor:pointer; font-weight:700;">صيغة JSON المطلوبة (مثال)</summary>
     <pre class="i18n-skip" dir="ltr" style="text-align:left; overflow:auto; padding:10px; border:1px dashed var(--teal); border-radius:8px; user-select:all;">${escapeHtml(IMPORT_JSON_EXAMPLE)}</pre>
-    <p class="hint">"answer" تقبل حرف الخيار أو نصه. من خيارين إلى 5 خيارات، و"explanation" اختياري.</p></details>`;
+    <p class="hint">"answer" تقبل حرف الخيار أو نصه. من خيارين إلى 5 خيارات، و"explanation" و"tags" اختياريان.</p></details>`;
 }
 function stripJsonFence(raw){
   return String(raw || '').replace(/^\uFEFF/, '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
@@ -7615,7 +7642,7 @@ function parseQuestionsFromJson(text, maxOpts){
       options = options.map(o => o.replace(/^[A-Ea-e][).]\s+/, ''));
     }
     const found = correct >= 0 && correct < options.length;
-    return { question, options, correctIndex: found ? correct : 0, correctFound: found, explanation: str(q.explanation) };
+    return { question, options, correctIndex: found ? correct : 0, correctFound: found, explanation: str(q.explanation), tags: parseQNotes(q.tags ?? q.notes) };
   });
   if(bad.length) throw new Error(`في ${bad.length} سؤال غير صالح (أرقامها: ${bad.slice(0, 10).join(', ')}). كل سؤال لازم يكون له "question" ومن 2 إلى ${maxOpts} خيارات في "options".`);
   return results;
@@ -7815,6 +7842,7 @@ function renderImportReview(){
       ${[0,1,2,3,4].map(oi=>`<div class="field"><label>الخيار ${String.fromCharCode(65+oi)}</label><input type="text" class="imp-opt" data-oi="${oi}" dir="ltr" style="text-align:left;" value="${escapeHtml(q.options[oi]||'')}"></div>`).join('')}
       <div class="field"><label>الإجابة الصحيحة</label><select class="imp-correct">${q.correctFound ? '' : '<option value="" selected>— اختر —</option>'}${[0,1,2,3,4].map(oi=>`<option value="${oi}" ${q.correctFound && q.correctIndex===oi?'selected':''}>${String.fromCharCode(65+oi)}</option>`).join('')}</select></div>
       <div class="field"><label>التفسير (اختياري)</label><textarea class="imp-explain" dir="ltr" style="text-align:left;">${escapeHtml(q.explanation||'')}</textarea></div>
+      ${qNotesFieldHtml(q.tags, 'imp-notes')}
     </div>
   `).join('');
 
@@ -7843,7 +7871,9 @@ async function handleImportSave(){
     if(!questionText || opts.filter(o=>o).length < 2) return;
     if(correctRaw === '' || !opts[Number(correctRaw)]){ unanswered++; return; }
     const correctIndex = opts.slice(0, Number(correctRaw)).filter(Boolean).length;
+    const notes = parseQNotes(card.querySelector('.imp-notes').value);
     toAdd.push({
+      ...(notes.length ? { tags: notes } : {}),
       id:'q'+Date.now()+Math.random().toString(36).slice(2,7),
       courseId: importSession.courseId,
       lectureId: importSession.lectureId,
@@ -7955,6 +7985,7 @@ function mountExamImportPanel(box, onAdd){
           <div class="field"><label>الإجابة الصحيحة</label>
             <select class="eim-correct bank-select">${[0,1,2,3,4].map(oi => `<option value="${oi}" ${q.correctIndex === oi ? 'selected' : ''}>${letter(oi)}</option>`).join('')}</select></div>
           <div class="field"><label>التفسير (اختياري)</label><textarea class="eim-exp" rows="2" dir="ltr" style="text-align:left;">${escapeHtml(q.explanation || '')}</textarea></div>
+      ${qNotesFieldHtml(q.tags, 'eim-notes')}
         </div>`).join('')}
       </div>
       <div id="eimMsg"></div>
@@ -7993,6 +8024,7 @@ function mountExamImportPanel(box, onAdd){
       out.push({
         id: 'c' + stamp + Math.random().toString(36).slice(2, 5) + i,
         type: 'mcq', nature: 'past',
+        tags: parseQNotes(card.querySelector('.eim-notes').value),
         question: escapeHtml(q).replace(/\n/g, '<br>'),
         explanation: escapeHtml(card.querySelector('.eim-exp').value.trim()).replace(/\n/g, '<br>'),
         options, correctIndex
@@ -10581,6 +10613,7 @@ function examRunningHtml(){
             <b>السؤال ${r.idx + 1} من ${total}</b>
             <button type="button" class="btn small exam-flag-btn ${isFlagged ? 'on' : ''}" id="examFlagBtn">${isFlagged ? '🚩 مُعلَّم للمراجعة' : '⚑ علّم السؤال (مشكوك فيه)'}</button>
           </div>
+          ${qNotesHtml(q)}
           <div class="quiz-q-text i18n-skip" dir="ltr" style="text-align:left;">${renderRichContent(q.question)}</div>
           ${body}
           <div class="wizard-nav" style="margin-top:18px;">
@@ -10645,6 +10678,7 @@ function examReviewItemHtml(it, i){
     }).join('')}</div>${ya === undefined || ya === null ? `<p class="hint" style="margin:6px 0 0;">لم تتم الإجابة عن هذا السؤال.</p>` : ''}`;
   }
   return `<div class="review-item">
+    ${qNotesHtml(it)}
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:10px;">
       <b class="i18n-skip" style="color:var(--ink); font-size:14px; direction:ltr; text-align:left;">${i + 1}. ${renderRichContent(it.question)}</b>
       <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">${it.flagged ? '<span title="علّمه كمشكوك فيه">🚩</span>' : ''}${tag}</div>
@@ -11017,6 +11051,7 @@ function modalCreateExam(){
       <div class="field"><label>Explanation (تفسير الإجابة، اختياري)</label>
         ${rteToolbarHtml('cqExplanationEditor', imgFolder)}
         <div class="rte-editor i18n-skip" id="cqExplanationEditor" contenteditable="true" dir="ltr" style="text-align:left;" data-placeholder="Write an explanation shown to the student with the correct answer">${d.explanation || ''}</div></div>
+      ${qNotesFieldHtml(d.tags)}
       <div id="cqMsg"></div>
       <div style="display:flex; gap:8px;">
         <button type="button" class="btn teal solid small" id="cqSave">✔ ${idx >= 0 ? 'حفظ تعديل السؤال' : 'إضافة السؤال للاختبار'}</button>
@@ -11047,6 +11082,7 @@ function modalCreateExam(){
         if(!r.ok){ msgBox.innerHTML = `<div class="form-msg error">${r.error}</div>`; return; }
         o.options = r.options; o.correctIndex = r.correctIndex;
       }
+      o.tags = parseQNotes(fd.get('tags'));
       if(editingIdx >= 0) customQs[editingIdx] = o; else customQs.push(o);
       closeBuilder(); renderCustomList();
     });
@@ -11255,6 +11291,7 @@ function modalEditExamQuestions(id){
       <div class="field"><label>Explanation (تفسير الإجابة، اختياري)</label>
         ${rteToolbarHtml('cqExplanationEditor', imgFolder)}
         <div class="rte-editor i18n-skip" id="cqExplanationEditor" contenteditable="true" dir="ltr" style="text-align:left;" data-placeholder="Write an explanation shown to the student with the correct answer">${d.explanation || ''}</div></div>
+      ${qNotesFieldHtml(d.tags)}
       <div id="cqMsg"></div>
       <div style="display:flex; gap:8px;">
         <button type="button" class="btn teal solid small" id="cqSave">✔ ${idx >= 0 ? 'حفظ تعديل السؤال' : 'إضافة السؤال للاختبار'}</button>
@@ -11286,6 +11323,7 @@ function modalEditExamQuestions(id){
         if(!r.ok){ msgBox.innerHTML = `<div class="form-msg error">${r.error}</div>`; return; }
         o.options = r.options; o.correctIndex = r.correctIndex;
       }
+      o.tags = parseQNotes(fd.get('tags'));
       if(editingIdx >= 0) qs[editingIdx] = o; else qs.push(o);
       closeBuilder(); renderList();
     });
@@ -11338,7 +11376,7 @@ function modalEditExamQuestions(id){
 function modalExamPreview(id){
   const e = examAdmin.exams.find(x => x.id === id);
   const show = (ex) => openModal(`<h3 class="i18n-skip">👁 ${escapeHtml(ex.title)} — ${ex.questions.length} سؤال</h3>
-    <div style="max-height:65vh; overflow:auto;">${ex.questions.map((q, i) => `<div class="q-card"><div class="q-text i18n-skip" dir="ltr" style="text-align:left;">${i + 1}. ${renderRichContent(q.question)}</div>${questionContentHtml(q)}${q.explanation ? explainBoxHtml(renderRichContent(q.explanation)) : ''}</div>`).join('')}</div>
+    <div style="max-height:65vh; overflow:auto;">${ex.questions.map((q, i) => `<div class="q-card"><div class="q-text i18n-skip" dir="ltr" style="text-align:left;">${qNotesHtml(q)}${i + 1}. ${renderRichContent(q.question)}</div>${questionContentHtml(q)}${q.explanation ? explainBoxHtml(renderRichContent(q.explanation)) : ''}</div>`).join('')}</div>
     <div class="modal-actions"><button class="btn small" id="cancelModal">إغلاق</button></div>`, true);
   if(e){ show(e); document.getElementById('cancelModal').addEventListener('click', closeModal); return; }
   /* المشرف فتح رابط اختبار لم تُحمَّل بياناته بعد */
