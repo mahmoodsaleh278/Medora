@@ -3836,7 +3836,7 @@ function pageBankManage(){
         <h2>إدارة بنك الأسئلة</h2>
         <div class="toolbar-actions">
           <button class="btn small" id="toExamModeBtn">↩ الانتقال لواجهة الاختبار</button>
-          <button class="btn small" id="importQuestionsBtn">📄 استيراد من ملف (PDF/Word)</button>
+          <button class="btn small" id="importQuestionsBtn">📄 استيراد أسئلة (JSON/PDF/Word)</button>
           <button class="btn teal solid" id="addQuestionBtn">${ICONS.plus} إضافة سؤال جديد</button>
         </div>
       </div>
@@ -7569,8 +7569,62 @@ function splitInlineOptions(line){
 /* يقسّم نصًا خامًا (مستخرجًا من PDF/Word أو ملصوقًا يدويًا) إلى مصفوفة أسئلة
    منظمة: {question, options[4], correctIndex, correctFound, explanation}.
    هذا استخراج تقريبي "أفضل جهد ممكن" — يُعرض بعده على الأدمن للمراجعة والتعديل. */
+/* ---------- استيراد الأسئلة بصيغة JSON ---------- */
+const IMPORT_JSON_EXAMPLE = `[
+  {
+    "question": "What is the normal adult resting heart rate?",
+    "options": ["20-40 bpm", "60-100 bpm", "120-160 bpm", "160-200 bpm"],
+    "answer": "B",
+    "explanation": "The normal range is 60-100 beats per minute."
+  }
+]`;
+function importJsonHelpHtml(){
+  return `<details style="margin:0 0 14px; font-size:12.5px;"><summary style="cursor:pointer; font-weight:700;">صيغة JSON المطلوبة (مثال)</summary>
+    <pre class="i18n-skip" dir="ltr" style="text-align:left; overflow:auto; padding:10px; border:1px dashed var(--teal); border-radius:8px; user-select:all;">${escapeHtml(IMPORT_JSON_EXAMPLE)}</pre>
+    <p class="hint">"answer" تقبل حرف الخيار أو نصه. من خيارين إلى 5 خيارات، و"explanation" اختياري.</p></details>`;
+}
+function stripJsonFence(raw){
+  return String(raw || '').replace(/^\uFEFF/, '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+}
+function parseQuestionsFromJson(text, maxOpts){
+  let data;
+  try{ data = JSON.parse(text); }
+  catch(first){
+    /* إصلاح الأخطاء الشائعة: علامات تنصيص مائلة وفاصلة زائدة قبل القوس */
+    try{ data = JSON.parse(text.replace(/[“”]/g, '"').replace(/,\s*([\]}])/g, '$1')); }
+    catch(e){ throw new Error('صيغة JSON غير صحيحة: ' + first.message); }
+  }
+  const list = Array.isArray(data) ? data : (data && Array.isArray(data.questions) ? data.questions : [data]);
+  const str = v => (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') ? String(v).trim() : '';
+  const bad = [];
+  const results = list.map((item, i)=>{
+    const q = item || {};
+    const question = str(q.question);
+    const rawOpts = q.options || q.choices;
+    let options = (Array.isArray(rawOpts) ? rawOpts : Object.values(rawOpts || {})).map(str).filter(Boolean);
+    if(!question || options.length < 2 || options.length > maxOpts){ bad.push(i + 1); return null; }
+    const answer = str(q.answer ?? q.correctAnswer ?? q.correct_answer);
+    let correct = options.findIndex(o => o.toLowerCase() === answer.toLowerCase());
+    if(correct < 0){
+      const m = answer.match(/^([A-Ea-e])\s*[).]?$/);
+      if(m) correct = m[1].toUpperCase().charCodeAt(0) - 65;
+      else if(!answer && Number.isInteger(q.correctIndex)) correct = q.correctIndex;
+    }
+    /* حذف الترقيم (A) B) ...) فقط إذا كانت كل الخيارات مرقّمة بالترتيب */
+    if(options.every((o, j)=> new RegExp('^' + String.fromCharCode(65 + j) + '[).]\\s+', 'i').test(o))){
+      options = options.map(o => o.replace(/^[A-Ea-e][).]\s+/, ''));
+    }
+    const found = correct >= 0 && correct < options.length;
+    return { question, options, correctIndex: found ? correct : 0, correctFound: found, explanation: str(q.explanation) };
+  });
+  if(bad.length) throw new Error(`في ${bad.length} سؤال غير صالح (أرقامها: ${bad.slice(0, 10).join(', ')}). كل سؤال لازم يكون له "question" ومن 2 إلى ${maxOpts} خيارات في "options".`);
+  return results;
+}
+
 function parseQuestionsFromText(rawText, maxOpts){
   maxOpts = maxOpts || 4;
+  const jsonText = stripJsonFence(rawText);
+  if(/^[\[{]\s*["“{\[\]]/.test(jsonText)) return parseQuestionsFromJson(jsonText, maxOpts);
   const lines = [];
   let blank = false;
   normalizeImportText(rawText).split('\n').forEach(l=>{
@@ -7682,15 +7736,16 @@ function renderImportStep1(statusHtml){
     ? state.bankManageLectureId : null;
   const courseOptions = importCourses.map(c=>`<option value="${c.id}" ${c.id===defaultCourseId?'selected':''}>${escapeHtml(c.title)}</option>`).join('');
   openModal(`
-    <h3>📄 استيراد أسئلة من ملف PDF أو Word</h3>
-    <p style="color:var(--muted); font-size:13.5px; margin-bottom:16px;">اختر الكورس، ثم ارفع ملف PDF أو Word (.docx) يحتوي على الأسئلة، وسيقوم النظام تلقائيًا بترتيب كل عنصر في مكانه: نص السؤال، الخيارات، الإجابة الصحيحة، والتفسير. تقدر تراجع وتعدّل كل سؤال قبل الحفظ النهائي.</p>
+    <h3>📄 استيراد أسئلة (JSON أو PDF أو Word)</h3>
+    <p style="color:var(--muted); font-size:13.5px; margin-bottom:16px;">اختر الكورس، ثم ارفع ملف JSON أو PDF أو Word (.docx) يحتوي على الأسئلة، وسيقوم النظام تلقائيًا بترتيب كل عنصر في مكانه: نص السؤال، الخيارات، الإجابة الصحيحة، والتفسير. تقدر تراجع وتعدّل كل سؤال قبل الحفظ النهائي.</p>
     <form id="importSetupForm">
       <div class="field"><label>الكورس</label><select name="courseId" id="importCourseSelect">${courseOptions}</select></div>
       <div class="field"><label>المحاضرة (اختياري)</label><select name="lectureId" id="importLectureSelect">${lectureOptionsFor(defaultCourseId, defaultLectureId)}</select></div>
       <div class="field"><label>طبيعة الأسئلة (تُطبّق على كل الأسئلة المستوردة)</label><select name="nature"><option value="past">أسئلة سنوات سابقة</option><option value="ref">أسئلة مراجع</option></select></div>
-      <div class="field"><label>ملف الأسئلة (PDF أو Word .docx)</label><input type="file" name="file" id="importFileInput" accept=".pdf,.docx"></div>
+      <div class="field"><label>ملف الأسئلة (JSON أو PDF أو Word .docx)</label><input type="file" name="file" id="importFileInput" accept=".json,.pdf,.docx"></div>
       <p style="color:var(--muted); font-size:12.5px; margin:-8px 0 14px;">ملاحظة: يجب أن يكون كل خيار في سطر مستقل (مثال: A) ... أو أ) ...)، والإجابة بصيغة "Answer:" أو "الإجابة:"، والتفسير بصيغة "Explanation:" أو "تفسير:". صيغة .doc القديمة غير مدعومة، فقط .docx.</p>
-      <div class="field"><label>أو الصق نص الأسئلة يدويًا بدل رفع ملف (اختياري)</label><textarea name="pasteText" rows="5" placeholder="الصق نص الأسئلة هنا إن لم ترفع ملفًا"></textarea></div>
+      <div class="field"><label>أو الصق JSON أو نص الأسئلة بدل رفع ملف (اختياري)</label><textarea name="pasteText" rows="8" dir="auto" placeholder="الصق JSON أو نص الأسئلة هنا"></textarea></div>
+      ${importJsonHelpHtml()}
       ${statusHtml || ''}
       <div class="modal-actions"><button type="button" class="btn small" id="cancelModal">إلغاء</button><button type="submit" class="btn teal solid small">تحليل واستخراج الأسئلة</button></div>
     </form>`, true);
@@ -7723,7 +7778,9 @@ async function handleImportAnalyze(e){
     if(!text && file){
       const ext = extOf(file.name);
       const buffer = await file.arrayBuffer();
-      if(ext === 'docx'){
+      if(ext === 'json'){
+        text = await file.text();
+      } else if(ext === 'docx'){
         text = await extractTextFromDocxFile(buffer);
       } else if(ext === 'pdf'){
         text = await extractTextFromPdfFile(buffer);
@@ -7733,7 +7790,7 @@ async function handleImportAnalyze(e){
         throw new Error('صيغة الملف غير مدعومة، يرجى رفع ملف PDF أو Word (.docx).');
       }
     }
-    const parsed = parseQuestionsFromText(text);
+    const parsed = parseQuestionsFromText(text, 5);
     if(!parsed.length){
       renderImportStep1(`<div class="form-msg error">لم يتم العثور على أسئلة قابلة للاستخراج في هذا الملف. تأكد أن كل سؤال له خياران على الأقل في أسطر مستقلة، أو جرّب لصق النص يدويًا.</div>`);
       return;
@@ -7755,8 +7812,8 @@ function renderImportReview(){
         <span style="font-size:12px; color:${q.correctFound ? 'var(--good)' : 'var(--danger)'};">${q.correctFound ? '✓ تم التعرف على الإجابة تلقائيًا' : '⚠️ لم يتم إيجاد الإجابة، اخترها يدويًا'}</span>
       </div>
       <div class="field"><label>نص السؤال</label><textarea class="imp-question" dir="ltr" style="text-align:left;">${escapeHtml(q.question)}</textarea></div>
-      ${[0,1,2,3].map(oi=>`<div class="field"><label>الخيار ${String.fromCharCode(65+oi)}</label><input type="text" class="imp-opt" data-oi="${oi}" dir="ltr" style="text-align:left;" value="${escapeHtml(q.options[oi]||'')}"></div>`).join('')}
-      <div class="field"><label>الإجابة الصحيحة</label><select class="imp-correct">${[0,1,2,3].map(oi=>`<option value="${oi}" ${q.correctIndex===oi?'selected':''}>${String.fromCharCode(65+oi)}</option>`).join('')}</select></div>
+      ${[0,1,2,3,4].map(oi=>`<div class="field"><label>الخيار ${String.fromCharCode(65+oi)}</label><input type="text" class="imp-opt" data-oi="${oi}" dir="ltr" style="text-align:left;" value="${escapeHtml(q.options[oi]||'')}"></div>`).join('')}
+      <div class="field"><label>الإجابة الصحيحة</label><select class="imp-correct">${q.correctFound ? '' : '<option value="" selected>— اختر —</option>'}${[0,1,2,3,4].map(oi=>`<option value="${oi}" ${q.correctFound && q.correctIndex===oi?'selected':''}>${String.fromCharCode(65+oi)}</option>`).join('')}</select></div>
       <div class="field"><label>التفسير (اختياري)</label><textarea class="imp-explain" dir="ltr" style="text-align:left;">${escapeHtml(q.explanation||'')}</textarea></div>
     </div>
   `).join('');
@@ -7774,25 +7831,33 @@ function renderImportReview(){
 async function handleImportSave(){
   const cards = document.querySelectorAll('#importReviewList .import-q-card');
   const toAdd = [];
+  let unanswered = 0;
+  const rich = t => t.includes('\n') ? escapeHtml(t).replace(/\n/g, '<br>') : t;
   cards.forEach(card=>{
     const include = card.querySelector('.imp-include').checked;
     if(!include) return;
     const questionText = card.querySelector('.imp-question').value.trim();
     const opts = Array.from(card.querySelectorAll('.imp-opt')).map(inp=>inp.value.trim());
-    const correctIndex = Number(card.querySelector('.imp-correct').value);
+    const correctRaw = card.querySelector('.imp-correct').value;
     const explanation = card.querySelector('.imp-explain').value.trim();
     if(!questionText || opts.filter(o=>o).length < 2) return;
+    if(correctRaw === '' || !opts[Number(correctRaw)]){ unanswered++; return; }
+    const correctIndex = opts.slice(0, Number(correctRaw)).filter(Boolean).length;
     toAdd.push({
       id:'q'+Date.now()+Math.random().toString(36).slice(2,7),
       courseId: importSession.courseId,
       lectureId: importSession.lectureId,
       nature: importSession.nature,
-      question: questionText,
-      options: opts,
+      question: rich(questionText),
+      options: opts.filter(Boolean),
       correctIndex,
-      explanation,
+      explanation: rich(explanation),
     });
   });
+  if(unanswered){
+    alert('في ' + unanswered + ' سؤال بدون إجابة صحيحة محددة. حددها أو ألغِ تحديد السؤال.');
+    return;
+  }
   if(!toAdd.length){
     alert('لم يتم تحديد أي سؤال صالح للحفظ.');
     return;
@@ -7822,11 +7887,12 @@ function mountExamImportPanel(box, onAdd){
     parsed = []; box.dataset.pending = '0';
     box.innerHTML = `
       <div style="font-weight:700; margin-bottom:10px;">📄 استيراد أسئلة من ملف أو نص</div>
-      <div class="field"><label>ملف الأسئلة (PDF أو Word .docx)</label>
-        <input type="file" id="eimFile" accept=".pdf,.docx"></div>
+      <div class="field"><label>ملف الأسئلة (JSON أو PDF أو Word .docx)</label>
+        <input type="file" id="eimFile" accept=".json,.pdf,.docx"></div>
       <div class="field"><label>أو الصق مجموعة الأسئلة هنا</label>
         <textarea id="eimText" rows="8" dir="ltr" style="text-align:left;" placeholder="1) What is the normal adult heart rate?&#10;A) 20-40&#10;B) 60-100&#10;C) 120-160&#10;D) 160-200&#10;Answer: B&#10;Explanation: ..."></textarea></div>
       <p class="hint" style="margin:-6px 0 12px;">كل خيار بسطر مستقل (A) أو أ) )، والإجابة بصيغة «Answer: B» أو «الإجابة: ب»، والتفسير بصيغة «Explanation:» (اختياري). حتى 5 خيارات للسؤال. إن لم تُذكر الإجابة ستحددها بنفسك بالمراجعة.</p>
+      ${importJsonHelpHtml()}
       ${statusHtml || ''}
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button type="button" class="btn teal solid small" id="eimAnalyze">🔍 تحليل وتقسيم الأسئلة</button>
@@ -7849,7 +7915,8 @@ function mountExamImportPanel(box, onAdd){
       if(!text && file){
         const ext = extOf(file.name);
         const buffer = await file.arrayBuffer();
-        if(ext === 'docx') text = await extractTextFromDocxFile(buffer);
+        if(ext === 'json') text = await file.text();
+        else if(ext === 'docx') text = await extractTextFromDocxFile(buffer);
         else if(ext === 'pdf') text = await extractTextFromPdfFile(buffer);
         else if(ext === 'doc') throw new Error('صيغة .doc القديمة غير مدعومة، احفظ الملف بصيغة .docx ثم أعد المحاولة.');
         else throw new Error('صيغة الملف غير مدعومة، ارفع PDF أو Word (.docx).');
