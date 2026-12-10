@@ -473,12 +473,14 @@ const I18N_PAIRS = [
   ['سؤال عام غير مرتبط بمحاضرة محددة (يُضاف تلقائيًا)','general question not tied to a specific lecture (added automatically)'],
   ['عدد الأسئلة','Number of Questions'], ['المتاح:','Available:'],
   ['كل الأسئلة','All Questions'],
-  ['يمكنك كتابة عدد مخصص للأسئلة (الحد الأقصى 50 سؤالًا)','You can enter a custom number of questions (max 50)'],
+  ['يمكنك كتابة عدد مخصص للأسئلة (الحد الأقصى 100 سؤال)','You can enter a custom number of questions (max 100)'],
   ['طبيعة الاختبار','Quiz Mode'], ['نظام دراسي','Study Mode'],
   ['شاهد الإجابة الصحيحة والتفسير مباشرة بعد كل سؤال','See the correct answer and explanation right after each question'],
   ['نظام اختبار','Exam Mode'],
   ['أجب عن جميع الأسئلة، ثم شاهد نتيجتك النهائية','Answer all questions, then see your final score'],
   ['ابدأ الاختبار','Start Quiz'],
+  ['نظام التصفح','Browse Mode'], ['ابدأ التصفح','Start Browsing'], ['رجوع لإعدادات الاختبار','Back to quiz settings'],
+  ['اقرأ الأسئلة تحت بعضها مع الإجابات والتفسير، بدون حل','Read all questions with their answers and explanations, no solving needed'],
   ['لا توجد أسئلة مطابقة لهذا الاختيار حاليًا.','No questions currently match this selection.'],
   ['لا توجد لديك مواد مشترك بها ضمن هذا التخصص والجامعة. اشترك بكورس من صفحة الدورات أولًا.','You have no subscribed courses in this major and university. Subscribe to a course from the Courses page first.'],
   ['التفسير:','Explanation:'], ['إنهاء والخروج','Finish & Exit'],
@@ -3718,6 +3720,7 @@ function injectBankQuestionStyles(){
     .q-opt-badge.correct .opt-bar{ background:var(--good); opacity:.18; }
     .q-opt-badge.wrong .opt-bar{ background:var(--danger); opacity:.18; }
     .q-opt-badge .opt-pct{ margin-inline-start:auto; font-weight:800; font-size:13px; color:var(--muted); }
+    .mode-new-badge{ display:inline-block; margin-inline-start:6px; padding:1px 9px; border-radius:999px; background:#dc2626; color:#fff; font-size:11px; font-weight:800; line-height:1.8; vertical-align:middle; }
   `;
   document.head.appendChild(style);
 }
@@ -4217,8 +4220,8 @@ function pageBankSetup(){
     countBlock = `
     <div class="bank-block">
       <div class="bank-block-label">عدد الأسئلة <span style="font-weight:600; color:var(--muted); font-size:13px;">المتاح: ${available}</span></div>
-      <div class="count-input-row"><input type="number" id="customCountInput" class="count-chip" style="width:120px; text-align:center;" min="1" max="50" placeholder="مثال: 10" value="${quiz.count || ''}"></div>
-      <p class="hint" style="margin:8px 0 0; text-align:center;">اكتب عدد الأسئلة الذي تريده (الحد الأقصى 50 سؤالًا)</p>
+      <div class="count-input-row"><input type="number" id="customCountInput" class="count-chip" style="width:120px; text-align:center;" min="1" max="100" placeholder="مثال: 10" value="${quiz.count || ''}"></div>
+      <p class="hint" style="margin:8px 0 0; text-align:center;">اكتب عدد الأسئلة الذي تريده (الحد الأقصى 100 سؤال)</p>
     </div>`;
 
     modeBlock = `
@@ -4227,12 +4230,13 @@ function pageBankSetup(){
       <div class="option-cards">
         <div class="option-card ${quiz.mode==='study'?'selected':''}" data-mode="study" style="cursor:pointer;"><b>📖 نظام دراسي</b><span>شاهد الإجابة الصحيحة والتفسير مباشرة بعد كل سؤال</span></div>
         <div class="option-card ${quiz.mode==='exam'?'selected':''}" data-mode="exam" style="cursor:pointer;"><b>⏱ نظام اختبار</b><span>أجب عن جميع الأسئلة، ثم شاهد نتيجتك النهائية</span></div>
+        <div class="option-card ${quiz.mode==='browse'?'selected':''}" data-mode="browse" style="cursor:pointer;"><b>👀 نظام التصفح <span class="mode-new-badge">جديد</span></b><span>اقرأ الأسئلة تحت بعضها مع الإجابات والتفسير، بدون حل</span></div>
       </div>
     </div>`;
 
     startBlock = `
     <div style="text-align:center; margin-top:6px;">
-      <button class="btn teal solid" id="startQuizBtn" ${available===0?'disabled':''}>ابدأ الاختبار</button>
+      <button class="btn teal solid" id="startQuizBtn" ${available===0?'disabled':''}>${quiz.mode === 'browse' ? 'ابدأ التصفح' : 'ابدأ الاختبار'}</button>
       ${available===0 ? `<p class="hint" style="margin-top:10px;">لا توجد أسئلة مطابقة لهذا الاختيار حاليًا.</p>` : ''}
     </div>`;
   }
@@ -4290,6 +4294,50 @@ function pageMyNotes(){
         <p>Questions you save while practicing show up here for quick review, in English.</p>
       </div>
       ${savedQs.length ? cards : `<div class="empty-state"><h3 dir="ltr">No saved questions yet</h3><p dir="ltr">Tap "Save to My Notes" on any question during a quiz or in your results to add it here.</p></div>`}
+    </div>
+  </section>`;
+}
+
+/* ---------------- نظام التصفح: كل الأسئلة تحت بعض، مجاوبة ومع التفسير (قراءة فقط) ----------------
+   ما بتسجّل أي محاولة، فلا تأثر على إحصائيات الطالب. */
+function pageBankBrowse(){
+  const isStudent = state.session && state.session.type === 'student';
+  const total = quiz.pool.length;
+  const cards = quiz.pool.map((q,i) => {
+    const saved = isStudent && isQuestionSaved(q.id);
+    const saveBtnHtml = isStudent
+      ? `<button type="button" class="btn small ${saved?'teal solid':''}" data-toggle-save="${q.id}">${saved ? '★ Saved to My Notes' : '☆ Save to My Notes'}</button>`
+      : '';
+    const answerHtml = (q.type || 'mcq') === 'mcq'
+      ? `<div class="quiz-options i18n-skip" dir="ltr" style="text-align:left;">${(q.options||[]).map((opt,oi)=>`<div class="q-opt-badge ${oi===q.correctIndex?'correct':''}">${quizOptionBadgeHtml(oi, opt)}</div>`).join('')}</div>`
+      : questionContentHtml(q);
+    return `
+    <div class="q-card">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+        <span style="display:flex; align-items:center; gap:8px;">
+          <b dir="ltr">${i+1} / ${total}</b>
+          <span class="q-tag ${q.nature==='ref'?'ref':'past'}">${natureLabel(q.nature)}</span>
+        </span>
+        ${saveBtnHtml}
+      </div>
+      ${qNotesHtml(q)}
+      <div class="q-text i18n-skip" dir="ltr" style="text-align:left;">${renderRichContent(q.question)}</div>
+      ${answerHtml}
+      ${q.explanation ? explainBoxHtml(renderRichContent(q.explanation)) : ''}
+    </div>`;
+  }).join('');
+
+  return `
+  <section class="section">
+    <div class="wizard-wrap">
+      <div class="quiz-topline">
+        <button type="button" class="btn small" data-browse-back>→ رجوع لإعدادات الاختبار</button>
+        <span class="quiz-mode-badge">👀 نظام التصفح</span>
+      </div>
+      ${cards}
+      <div style="text-align:center; margin-top:22px;">
+        <button type="button" class="btn teal solid small" data-browse-back>رجوع لإعدادات الاختبار</button>
+      </div>
     </div>
   </section>`;
 }
@@ -4562,6 +4610,7 @@ function pageBank(){
   switch(quiz.step){
     case 'no-questions': return pageBankNoQuestions();
     case 'running': return pageBankRunning();
+    case 'browse': return pageBankBrowse();
     case 'results': return pageBankResults();
     default: return pageBankSetup();
   }
@@ -14683,7 +14732,7 @@ function bindPageEvents(route){
         customCountInput.addEventListener('change', ()=>{
           let val = Math.floor(Number(customCountInput.value));
           if(!val || val < 1) val = 1;
-          if(val > 50) val = 50;
+          if(val > 100) val = 100;
           quiz.count = val;
           render();
         });
@@ -14694,6 +14743,11 @@ function bindPageEvents(route){
       });
       const startBtn = document.getElementById('startQuizBtn');
       if(startBtn) startBtn.addEventListener('click', startQuiz);
+    }
+    if(quiz.step === 'browse'){
+      document.querySelectorAll('[data-browse-back]').forEach(btn=>{
+        btn.addEventListener('click', ()=>{ quiz.step = 'setup'; render().then(()=> scrollToQuizTop()); });
+      });
     }
     if(quiz.step === 'no-questions'){
       const back = document.getElementById('backToCourseBtn'); if(back) back.addEventListener('click', ()=>{ quiz.step='setup'; render(); });
@@ -15121,7 +15175,7 @@ function startQuiz(){
   pool = shuffleArr(pool);
   if(quiz.count) pool = pool.slice(0, quiz.count);
   quiz.pool = pool; quiz.idx = 0; quiz.answers = {}; quiz.revealed = {}; quiz.revealedWritten = {}; quiz.flagged = {}; quiz.stats = {}; quiz.recorded = {};
-  quiz.step = pool.length ? 'running' : 'no-questions';
+  quiz.step = pool.length ? (quiz.mode === 'browse' ? 'browse' : 'running') : 'no-questions';
   render().then(()=> scrollToQuizTop());
 }
 
