@@ -3729,13 +3729,189 @@ function quizOptionBadgeHtml(i, optText, stateCls){
   return `<span class="opt-letter">${letter}</span><span class="opt-text">${escapeHtml(optText)}</span>`;
 }
 
-/* صندوق التفسير الموحّد (تفسير الإجابة الصحيحة، أو نموذج الإجابة للأسئلة الكتابية) —
-   بأيقونة مناسبة وخلفية مميزة بدل نص عادي فقط */
-function explainBoxHtml(contentHtml, label){
-  label = label || 'Explanation:';
-  const icon = /model/i.test(label) ? '📝' : '💡';
-  return `<div class="q-explain-box q-explain i18n-skip" dir="ltr" style="text-align:left;"><div class="q-explain-head">${icon} <span>${label}</span></div><div class="q-explain-body">${contentHtml}</div></div>`;
+/* ================= صندوق التفسير العصري (Medora Insight) =================
+   - بطاقة بتدرّج وخط علوي ملوّن وأيقونة مضيئة، وقابلة للطي بنقرة على الرأس.
+   - الأقسام المفصّلة (✅ ❌ 📊 🧠 🎯) تتحوّل لبطاقات ملوّنة وقت العرض فقط (xpEnhance)،
+     فلا يتأثر المحتوى المخزَّن ولا يضيع التنسيق عند التعديل بالمحرر (المطهِّر يحذف الكلاسات).
+   - يستخدم نفس متغيرات الموقع (--teal, --good, --danger, --card, --ink, --border) مع قيم احتياطية. */
+function injectExplainStyles(){
+  if(document.getElementById('xpExplainStyles')) return;
+  const st = document.createElement('style');
+  st.id = 'xpExplainStyles';
+  st.textContent = `
+    .q-explain-box.xp{
+      --xp-c: var(--teal, #0d9488);
+      position:relative; overflow:hidden; isolation:isolate;
+      margin-top:16px; padding:0; border-radius:20px;
+      border:1px solid color-mix(in srgb, var(--xp-c) 30%, var(--border, #d9e2e1));
+      background:
+        radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--xp-c) 13%, transparent) 0%, transparent 60%),
+        linear-gradient(160deg, color-mix(in srgb, var(--xp-c) 6%, var(--card, #fff)) 0%, var(--card, #fff) 70%);
+      box-shadow: 0 10px 30px -14px color-mix(in srgb, var(--xp-c) 55%, transparent), 0 1px 0 rgba(255,255,255,.04) inset;
+      animation: xpIn .5s cubic-bezier(.2,.8,.2,1) both;
+    }
+    .q-explain-box.xp::before{
+      content:""; position:absolute; inset:0 0 auto 0; height:4px; z-index:1;
+      background: linear-gradient(90deg, var(--xp-c), var(--teal-light, #5eead4), var(--good, #0f9f6e));
+    }
+    .q-explain-box.xp.xp-model{ --xp-c:#7c3aed; }
+    .q-explain-box.xp.xp-model::before{ background: linear-gradient(90deg,#7c3aed,#a78bfa,#2563eb); }
+    .xp-head{
+      display:flex; align-items:center; gap:12px; padding:18px 18px 10px; cursor:pointer;
+      user-select:none; -webkit-tap-highlight-color:transparent;
+    }
+    .xp-ico{
+      flex:none; width:38px; height:38px; border-radius:12px; display:grid; place-items:center;
+      color:#fff; font-size:19px;
+      background: linear-gradient(145deg, var(--xp-c), color-mix(in srgb, var(--xp-c) 55%, #000));
+      box-shadow: 0 6px 16px -4px color-mix(in srgb, var(--xp-c) 70%, transparent), 0 0 0 4px color-mix(in srgb, var(--xp-c) 14%, transparent);
+      animation: xpGlow 2.6s ease-in-out 1;
+    }
+    .xp-ico svg{ width:20px; height:20px; }
+    .xp-title{ display:flex; flex-direction:column; gap:1px; min-width:0; }
+    .xp-title b{ font-size:15.5px; font-weight:800; color:var(--ink, inherit); letter-spacing:.1px; }
+    .xp-title small{
+      font-size:10.5px; font-weight:800; letter-spacing:1.6px; text-transform:uppercase;
+      background: linear-gradient(90deg, var(--xp-c), var(--good, #0f9f6e));
+      -webkit-background-clip:text; background-clip:text; color:transparent;
+    }
+    .xp-chev{
+      margin-inline-start:auto; flex:none; width:30px; height:30px; border-radius:50%;
+      display:grid; place-items:center; font-size:12px; color:var(--xp-c);
+      background: color-mix(in srgb, var(--xp-c) 10%, transparent);
+      transition: transform .3s ease, background .2s;
+    }
+    .xp-head:hover .xp-chev{ background: color-mix(in srgb, var(--xp-c) 20%, transparent); }
+    .xp-head:focus-visible{ outline:2px solid var(--xp-c); outline-offset:-4px; border-radius:18px; }
+    .q-explain-box.xp.xp-collapsed .xp-chev{ transform: rotate(-90deg); }
+    .xp-wrap{ display:grid; grid-template-rows:1fr; transition: grid-template-rows .35s ease; }
+    .q-explain-box.xp.xp-collapsed .xp-wrap{ grid-template-rows:0fr; }
+    .xp-collapse{ min-height:0; overflow:hidden; }
+    .q-explain-box.xp .q-explain-body{ padding:2px 18px 18px; font-size:14.5px; line-height:1.85; }
+    .q-explain-box.xp .q-explain-body > p:first-child{ margin-top:0; }
+    .q-explain-box.xp .q-explain-body img{ max-width:100%; border-radius:12px; }
+
+    /* أقسام التفسير المفصّل */
+    .q-explain-box.xp .xp-sec{
+      --c:var(--teal, #0d9488);
+      margin:12px 0 0; padding:12px 14px 12px; border-radius:14px;
+      border-inline-start:4px solid var(--c);
+      background: color-mix(in srgb, var(--c) 8%, var(--card, #fff));
+      box-shadow: 0 1px 0 color-mix(in srgb, var(--c) 12%, transparent);
+    }
+    .q-explain-box.xp .xp-sec.xp-ok{ --c:var(--good, #0f9f6e); }
+    .q-explain-box.xp .xp-sec.xp-bad{ --c:var(--danger, #dc2626); }
+    .q-explain-box.xp .xp-sec.xp-tbl{ --c:#2563eb; }
+    .q-explain-box.xp .xp-sec.xp-mne{ --c:#7c3aed; }
+    .q-explain-box.xp .xp-sec.xp-con{ --c:var(--teal, #0d9488); }
+    .q-explain-box.xp .xp-sec.xp-warn{
+      --c:var(--danger, #dc2626);
+      margin-top:4px; padding:14px 16px; border-radius:16px;
+      border:1.5px solid color-mix(in srgb, var(--c) 55%, transparent);
+      border-inline-start:6px solid var(--c);
+      background: linear-gradient(135deg, color-mix(in srgb, var(--c) 15%, var(--card, #fff)), color-mix(in srgb, var(--c) 5%, var(--card, #fff)));
+      box-shadow: 0 8px 22px -14px color-mix(in srgb, var(--c) 80%, transparent);
+      font-weight:600;
+    }
+    .q-explain-box.xp .xp-sec.xp-warn > h4{ font-size:13.5px; text-transform:uppercase; letter-spacing:.6px; }
+    .q-explain-box.xp .xp-sec.xp-warn ul{ margin-top:6px; }
+    .q-explain-box.xp .xp-sec.xp-warn li{
+      position:relative; padding-inline-start:20px;
+    }
+    .q-explain-box.xp .xp-sec.xp-warn li::before{
+      content:"!"; position:absolute; inset-inline-start:0; top:4px; width:15px; height:15px; display:grid; place-items:center;
+      border-radius:50%; font-size:10px; font-weight:900; color:#fff; background:var(--danger, #dc2626);
+    }
+    .q-explain-box.xp .xp-sec.xp-key{
+      --c:#d97706;
+      background: linear-gradient(135deg, color-mix(in srgb, #f59e0b 16%, var(--card, #fff)), color-mix(in srgb, #f59e0b 5%, var(--card, #fff)));
+    }
+    .q-explain-box.xp .xp-sec > h4{
+      margin:0 0 6px; font-size:13px; font-weight:800; letter-spacing:.2px; color:var(--c) !important;
+    }
+    .q-explain-box.xp .xp-sec ul{ list-style:none; margin:4px 0 0; padding:0; display:grid; gap:7px; }
+    .q-explain-box.xp .xp-sec.xp-bad li{
+      position:relative; padding:8px 10px; padding-inline-start:32px; border-radius:10px;
+      background: color-mix(in srgb, var(--danger, #dc2626) 6%, var(--card, #fff));
+    }
+    .q-explain-box.xp .xp-sec.xp-bad li::before{
+      content:"✕"; position:absolute; inset-inline-start:9px; top:8px; width:16px; height:16px;
+      display:grid; place-items:center; border-radius:50%; font-size:9px; font-weight:900;
+      color:#fff; background:var(--danger, #dc2626);
+    }
+    .q-explain-box.xp .xp-sec.xp-key{ font-weight:600; }
+    .q-explain-box.xp .xp-sec.xp-mne > div{ font-style:italic; }
+    .q-explain-box.xp .xp-sec table{ margin:6px 0 2px; border-radius:10px; overflow:hidden; }
+    .q-explain-box.xp .xp-sec th{ background: color-mix(in srgb, var(--c) 16%, var(--card, #fff)) !important; }
+
+    @keyframes xpIn{ from{ opacity:0; transform:translateY(10px) scale(.985); } to{ opacity:1; transform:none; } }
+    @keyframes xpGlow{ 0%,100%{ filter:none; } 50%{ filter:brightness(1.18) saturate(1.2); } }
+    @media (prefers-reduced-motion: reduce){
+      .q-explain-box.xp, .xp-ico{ animation:none; }
+      .xp-wrap, .xp-chev{ transition:none; }
+    }
+    @media (max-width:520px){
+      .xp-head{ padding:16px 14px 8px; }
+      .q-explain-box.xp .q-explain-body{ padding:2px 14px 16px; font-size:14px; }
+    }
+  `;
+  document.head.appendChild(st);
 }
+injectExplainStyles();
+
+/* يحوّل أقسام <h4> (✅ ❌ 📊 🧠 🎯) إلى بطاقات ملوّنة وقت العرض فقط، دون تعديل المحتوى المخزَّن */
+function xpEnhance(html){
+  if(!/<h4[\s>]/i.test(html || '')) return html;
+  try{
+    const doc = new DOMParser().parseFromString('<div id="xpr">' + html + '</div>', 'text/html');
+    const root = doc.getElementById('xpr');
+    const out = doc.createElement('div');
+    const kinds = { '⚠':'warn', '📖':'con', '✅':'ok', '❌':'bad', '📊':'tbl', '🧠':'mne', '🎯':'key' };
+    let cur = null;
+    Array.from(root.childNodes).forEach(n=>{
+      if(n.nodeType === 1 && n.tagName === 'H4'){
+        const t = (n.textContent || '').trim();
+        const kind = kinds[Array.from(t)[0]] || 'gen';
+        /* يشيل الإيموجي من بداية العنوان وقت العرض (الإيموجي المخزَّن يبقى فقط كعلامة لنوع القسم) */
+        const tn = n.firstChild;
+        if(tn && tn.nodeType === 3) tn.nodeValue = tn.nodeValue.replace(/^[\s\p{Extended_Pictographic}\uFE0F\u200D]+/u, '');
+        cur = doc.createElement('section');
+        cur.className = 'xp-sec xp-' + kind;
+        out.appendChild(cur);
+        cur.appendChild(n);
+      } else if(cur){ cur.appendChild(n); }
+      else { out.appendChild(n); }
+    });
+    return out.innerHTML;
+  }catch(e){ return html; }
+}
+
+/* صندوق التفسير الموحّد (تفسير الإجابة الصحيحة، أو نموذج الإجابة للأسئلة الكتابية) */
+function explainBoxHtml(contentHtml, label){
+  label = String(label || 'Explanation:').replace(/:\s*$/, '');
+  const isModel = /model/i.test(label);
+  const icon = isModel
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z"/></svg>';
+  const tag = isModel ? 'Medora Reference' : 'Medora Insight';
+  return `<div class="q-explain-box q-explain xp ${isModel ? 'xp-model' : ''} i18n-skip" dir="ltr" style="text-align:left;">`
+    + `<div class="xp-head" role="button" tabindex="0" aria-expanded="true"><span class="xp-ico">${icon}</span><span class="xp-title"><b>${label}</b><small>${tag}</small></span><span class="xp-chev" aria-hidden="true">▼</span></div>`
+    + `<div class="xp-wrap"><div class="xp-collapse"><div class="q-explain-body">${xpEnhance(contentHtml)}</div></div></div>`
+    + `</div>`;
+}
+/* طيّ/فتح التفسير بنقرة على الرأس (تفويض أحداث واحد يشتغل على كل الصناديق حتى لو أُعيد رسمها) */
+(function(){
+  if(window.__xpToggleBound) return; window.__xpToggleBound = true;
+  const toggle = head => {
+    const box = head.closest('.q-explain-box.xp'); if(!box) return;
+    const c = box.classList.toggle('xp-collapsed');
+    head.setAttribute('aria-expanded', String(!c));
+  };
+  document.addEventListener('click', e => { const h = e.target.closest && e.target.closest('.xp-head'); if(h) toggle(h); });
+  document.addEventListener('keydown', e => {
+    if((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('xp-head')){ e.preventDefault(); toggle(e.target); }
+  });
+})();
 
 /* واجهة توليد عشوائي مستقر (نفس السؤال يعطي نفس الترتيب دائمًا)، تُستخدم لخلط خيارات
    الطرف الأيمن في سؤال التوصيل بحيث ما تكون بنفس ترتيب اليسار */
@@ -7601,14 +7777,26 @@ const IMPORT_JSON_EXAMPLE = `[
     "question": "What is the normal adult resting heart rate?",
     "options": ["20-40 bpm", "60-100 bpm", "120-160 bpm", "160-200 bpm"],
     "answer": "B",
-    "explanation": "The normal range is 60-100 beats per minute.",
+    "explanation": {
+      "warning": "Don't confuse **resting** heart rate (60-100) with **maximum** heart rate (~220 - age).",
+      "concept": "Heart rate is the number of ventricular contractions per minute, measured at rest, seated, and calm.",
+      "correct": "Adults at rest normally have 60-100 bpm.",
+      "wrong": {
+        "A": "20-40 bpm is severe bradycardia, seen only in athletes or pathology.",
+        "C": "120-160 bpm is tachycardia at rest.",
+        "D": "160-200 bpm is near maximal exertion, not resting."
+      },
+      "table": { "title": "Rate ranges", "headers": ["State", "Rate"], "rows": [["Bradycardia", "< 60"], ["Normal", "60-100"], ["Tachycardia", "> 100"]] },
+      "mnemonic": "60 to 100 = normal, below is slow, above is fast.",
+      "takeaway": "Resting HR: 60-100 bpm."
+    },
     "tags": ["Level: Easy", "Source: Guyton"]
   }
 ]`;
 function importJsonHelpHtml(){
   return `<details style="margin:0 0 14px; font-size:12.5px;"><summary style="cursor:pointer; font-weight:700;">صيغة JSON المطلوبة (مثال)</summary>
     <pre class="i18n-skip" dir="ltr" style="text-align:left; overflow:auto; padding:10px; border:1px dashed var(--teal); border-radius:8px; user-select:all;">${escapeHtml(IMPORT_JSON_EXAMPLE)}</pre>
-    <p class="hint">"answer" تقبل حرف الخيار أو نصه. من خيارين إلى 5 خيارات، و"explanation" و"tags" اختياريان.</p></details>`;
+    <p class="hint">"answer" تقبل حرف الخيار أو نصه. من خيارين إلى 5 خيارات، و"explanation" و"tags" اختياريان. "explanation" ممكن تكون نصًا عاديًا، أو كائنًا مفصّلًا بهذا الترتيب: <b>warning</b> (مربع أحمر للمعلومة اللي بتتلخبط) ← <b>concept</b> (شرح مفهوم السؤال) ← <b>correct</b> (ليش الإجابة صح) ← <b>wrong</b> (ليش كل خيار غلط) ← <b>table</b> ← <b>mnemonic</b> ← <b>takeaway</b>. كل الحقول اختيارية، و"warning" و"concept" تقبل نصًا أو قائمة نصوص، و**نص** بين نجمتين يصير عريض.</p></details>`;
 }
 function stripJsonFence(raw){
   return String(raw || '').replace(/^\uFEFF/, '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
@@ -7624,6 +7812,11 @@ function buildExplanationHtml(ex, options){
   const txt = v => escapeHtml(String(v ?? '').trim()).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
   const head = (title, color) => `<h4 style="color: ${color};">${title}</h4>`;
   let out = '';
+  const lines = v => [].concat(v).map(x => String(x ?? '').trim()).filter(Boolean);
+  const wl = lines(ex.warning ?? ex.alert ?? ex.confusion);
+  if(wl.length) out += head('⚠️ Watch out — don\'t confuse', '#dc2626') + (wl.length > 1 ? `<ul>${wl.map(x=>`<li>${txt(x)}</li>`).join('')}</ul>` : `<div>${txt(wl[0])}</div>`);
+  const cl = lines(ex.concept ?? ex.topic ?? ex.background);
+  if(cl.length) out += head('📖 The concept', '#0d9488') + cl.map(x=>`<div>${txt(x)}</div>`).join('');
   if(ex.correct) out += head('✅ Why this is correct', '#0f9f6e') + `<div>${txt(ex.correct)}</div>`;
   const wrong = Object.entries(ex.wrong || {});
   if(wrong.length) out += head('❌ Why the other options are wrong', '#dc2626') + `<ul>${wrong.map(([k, v])=>{ const name = /^[A-E]$/i.test(k) ? (options[k.toUpperCase().charCodeAt(0) - 65] || k) : k; return `<li><b>${txt(name)}:</b> ${txt(v)}</li>`; }).join('')}</ul>`;
