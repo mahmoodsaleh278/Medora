@@ -7613,6 +7613,30 @@ function importJsonHelpHtml(){
 function stripJsonFence(raw){
   return String(raw || '').replace(/^\uFEFF/, '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
 }
+/* تفسير مفصّل من JSON: التطبيق هو من يبني الشكل، فتبقى الألوان موحّدة بكل الأسئلة.
+   الوسوم والأنماط المستخدمة كلها مسموحة بـ sanitizeSummaryHtml فلا تضيع عند التعديل بالمحرر. */
+(function(){
+  const st = document.createElement('style');
+  st.textContent = '.q-explain-body h4{margin:14px 0 6px;font-size:14.5px}.q-explain-body table{width:100%;border-collapse:collapse;margin:6px 0;font-size:13px}.q-explain-body th,.q-explain-body td{border:1px solid rgba(128,128,128,.35);padding:6px 8px;text-align:left;vertical-align:top}.q-explain-body th{background:rgba(13,148,136,.14)}';
+  document.head.appendChild(st);
+})();
+function buildExplanationHtml(ex, options){
+  const txt = v => escapeHtml(String(v ?? '').trim()).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+  const head = (title, color) => `<h4 style="color: ${color};">${title}</h4>`;
+  let out = '';
+  if(ex.correct) out += head('✅ Why this is correct', '#0f9f6e') + `<div>${txt(ex.correct)}</div>`;
+  const wrong = Object.entries(ex.wrong || {});
+  if(wrong.length) out += head('❌ Why the other options are wrong', '#dc2626') + `<ul>${wrong.map(([k, v])=>{ const name = /^[A-E]$/i.test(k) ? (options[k.toUpperCase().charCodeAt(0) - 65] || k) : k; return `<li><b>${txt(name)}:</b> ${txt(v)}</li>`; }).join('')}</ul>`;
+  const t = ex.table;
+  if(t && Array.isArray(t.rows) && t.rows.length){
+    const row = (cells, tag) => `<tr>${[].concat(cells).map(c=>`<${tag}>${txt(c)}</${tag}>`).join('')}</tr>`;
+    out += head('📊 ' + txt(t.title || 'Comparison'), '#2563eb') + `<table><tbody>${t.headers ? row(t.headers, 'th') : ''}${t.rows.map(r=>row(r, 'td')).join('')}</tbody></table>`;
+  }
+  if(ex.mnemonic) out += head('🧠 Mnemonic', '#7c3aed') + `<div>${txt(ex.mnemonic)}</div>`;
+  if(ex.takeaway) out += head('🎯 Key point', '#d97706') + `<div>${txt(ex.takeaway)}</div>`;
+  return out;
+}
+
 function parseQuestionsFromJson(text, maxOpts){
   let data;
   try{ data = JSON.parse(text); }
@@ -7642,7 +7666,7 @@ function parseQuestionsFromJson(text, maxOpts){
       options = options.map(o => o.replace(/^[A-Ea-e][).]\s+/, ''));
     }
     const found = correct >= 0 && correct < options.length;
-    return { question, options, correctIndex: found ? correct : 0, correctFound: found, explanation: str(q.explanation), tags: parseQNotes(q.tags ?? q.notes) };
+    return { question, options, correctIndex: found ? correct : 0, correctFound: found, explanation: str(q.explanation), explanationHtml: (q.explanation && typeof q.explanation === 'object') ? buildExplanationHtml(q.explanation, options) : '', tags: parseQNotes(q.tags ?? q.notes) };
   });
   if(bad.length) throw new Error(`في ${bad.length} سؤال غير صالح (أرقامها: ${bad.slice(0, 10).join(', ')}). كل سؤال لازم يكون له "question" ومن 2 إلى ${maxOpts} خيارات في "options".`);
   return results;
@@ -7841,7 +7865,7 @@ function renderImportReview(){
       <div class="field"><label>نص السؤال</label><textarea class="imp-question" dir="ltr" style="text-align:left;">${escapeHtml(q.question)}</textarea></div>
       ${[0,1,2,3,4].map(oi=>`<div class="field"><label>الخيار ${String.fromCharCode(65+oi)}</label><input type="text" class="imp-opt" data-oi="${oi}" dir="ltr" style="text-align:left;" value="${escapeHtml(q.options[oi]||'')}"></div>`).join('')}
       <div class="field"><label>الإجابة الصحيحة</label><select class="imp-correct">${q.correctFound ? '' : '<option value="" selected>— اختر —</option>'}${[0,1,2,3,4].map(oi=>`<option value="${oi}" ${q.correctFound && q.correctIndex===oi?'selected':''}>${String.fromCharCode(65+oi)}</option>`).join('')}</select></div>
-      <div class="field"><label>التفسير (اختياري)</label><textarea class="imp-explain" dir="ltr" style="text-align:left;">${escapeHtml(q.explanation||'')}</textarea></div>
+      ${q.explanationHtml ? `<div class="field"><label>التفسير المفصّل (معاينة)</label>${explainBoxHtml(q.explanationHtml)}</div>` : `<div class="field"><label>التفسير (اختياري)</label><textarea class="imp-explain" dir="ltr" style="text-align:left;">${escapeHtml(q.explanation||'')}</textarea></div>`}
       ${qNotesFieldHtml(q.tags, 'imp-notes')}
     </div>
   `).join('');
@@ -7867,7 +7891,8 @@ async function handleImportSave(){
     const questionText = card.querySelector('.imp-question').value.trim();
     const opts = Array.from(card.querySelectorAll('.imp-opt')).map(inp=>inp.value.trim());
     const correctRaw = card.querySelector('.imp-correct').value;
-    const explanation = card.querySelector('.imp-explain').value.trim();
+    const detailed = importSession.parsed[Number(card.dataset.idx)].explanationHtml;
+    const explanation = detailed ? '' : card.querySelector('.imp-explain').value.trim();
     if(!questionText || opts.filter(o=>o).length < 2) return;
     if(correctRaw === '' || !opts[Number(correctRaw)]){ unanswered++; return; }
     const correctIndex = opts.slice(0, Number(correctRaw)).filter(Boolean).length;
@@ -7881,7 +7906,7 @@ async function handleImportSave(){
       question: rich(questionText),
       options: opts.filter(Boolean),
       correctIndex,
-      explanation: rich(explanation),
+      explanation: detailed || rich(explanation),
     });
   });
   if(unanswered){
@@ -7984,7 +8009,7 @@ function mountExamImportPanel(box, onAdd){
           ${[0,1,2,3,4].map(oi => `<div class="field"><label>الخيار ${letter(oi)}${oi >= 2 ? ' (اختياري)' : ''}</label><input type="text" class="eim-opt" dir="ltr" style="text-align:left;" value="${escapeHtml(q.options[oi] || '')}"></div>`).join('')}
           <div class="field"><label>الإجابة الصحيحة</label>
             <select class="eim-correct bank-select">${[0,1,2,3,4].map(oi => `<option value="${oi}" ${q.correctIndex === oi ? 'selected' : ''}>${letter(oi)}</option>`).join('')}</select></div>
-          <div class="field"><label>التفسير (اختياري)</label><textarea class="eim-exp" rows="2" dir="ltr" style="text-align:left;">${escapeHtml(q.explanation || '')}</textarea></div>
+          ${q.explanationHtml ? `<div class="field"><label>التفسير المفصّل (معاينة)</label>${explainBoxHtml(q.explanationHtml)}</div>` : `<div class="field"><label>التفسير (اختياري)</label><textarea class="eim-exp" rows="2" dir="ltr" style="text-align:left;">${escapeHtml(q.explanation || '')}</textarea></div>`}
       ${qNotesFieldHtml(q.tags, 'eim-notes')}
         </div>`).join('')}
       </div>
@@ -8026,7 +8051,7 @@ function mountExamImportPanel(box, onAdd){
         type: 'mcq', nature: 'past',
         tags: parseQNotes(card.querySelector('.eim-notes').value),
         question: escapeHtml(q).replace(/\n/g, '<br>'),
-        explanation: escapeHtml(card.querySelector('.eim-exp').value.trim()).replace(/\n/g, '<br>'),
+        explanation: parsed[i].explanationHtml || escapeHtml(card.querySelector('.eim-exp').value.trim()).replace(/\n/g, '<br>'),
         options, correctIndex
       });
     });
