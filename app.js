@@ -3813,7 +3813,24 @@ function injectExplainStyles(){
       box-shadow: 0 8px 22px -14px color-mix(in srgb, var(--c) 80%, transparent);
       font-weight:600;
     }
-    .q-explain-box.xp .xp-sec.xp-warn > h4{ font-size:13.5px; text-transform:uppercase; letter-spacing:.6px; }
+    .q-explain-box.xp .xp-sec.xp-warn > h4{ font-size:13.5px; text-transform:uppercase; letter-spacing:.6px; display:flex; align-items:center; gap:10px; }
+    /* رمز التنبيه (مثلث تحذير) في بداية صندوق التنبيه الأحمر */
+    .q-explain-box.xp .xp-sec.xp-warn > h4::before{
+      content:""; flex:none; width:30px; height:30px; border-radius:10px;
+      background:#dc2626 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.6 2.6 19.8h18.8z'/%3E%3Cpath d='M12 10v4.4'/%3E%3Cpath d='M12 17.3h.01'/%3E%3C/svg%3E") center/20px 20px no-repeat;
+      box-shadow:0 0 0 4px color-mix(in srgb, #dc2626 18%, transparent);
+      animation:xpWarnPulse 2.2s ease-in-out infinite;
+    }
+    @keyframes xpWarnPulse{ 0%,100%{ box-shadow:0 0 0 4px color-mix(in srgb, #dc2626 18%, transparent); } 50%{ box-shadow:0 0 0 8px color-mix(in srgb, #dc2626 6%, transparent); } }
+    @media (prefers-reduced-motion: reduce){ .q-explain-box.xp .xp-sec.xp-warn > h4::before{ animation:none; } }
+    /* نصيحة سريرية / NCLEX */
+    .q-explain-box.xp .xp-sec.xp-pearl{ --c:#0284c7; }
+    /* المرجع */
+    .q-explain-box.xp .xp-sec.xp-src{ --c:#64748b; font-size:13px; opacity:.92; }
+    /* خطوات مرقّمة داخل الأقسام */
+    .q-explain-box.xp .xp-sec ol{ margin:6px 0 0; padding:0; padding-inline-start:22px; display:grid; gap:6px; }
+    .q-explain-box.xp .xp-sec ol li::marker{ color:var(--c); font-weight:800; }
+    .q-explain-box.xp .xp-sec table + table{ margin-top:12px; }
     .q-explain-box.xp .xp-sec.xp-warn ul{ margin-top:6px; }
     .q-explain-box.xp .xp-sec.xp-warn li{
       position:relative; padding-inline-start:20px;
@@ -3821,6 +3838,12 @@ function injectExplainStyles(){
     .q-explain-box.xp .xp-sec.xp-warn li::before{
       content:"!"; position:absolute; inset-inline-start:0; top:4px; width:15px; height:15px; display:grid; place-items:center;
       border-radius:50%; font-size:10px; font-weight:900; color:#fff; background:var(--danger, #dc2626);
+    }
+    .q-explain-box.xp .xp-sec > div + div{ margin-top:8px; }
+    .q-explain-box.xp .xp-sec:not(.xp-bad):not(.xp-warn) ul{ list-style:none; margin:6px 0 0; padding:0; display:grid; gap:6px; }
+    .q-explain-box.xp .xp-sec:not(.xp-bad):not(.xp-warn) li{ position:relative; padding-inline-start:18px; }
+    .q-explain-box.xp .xp-sec:not(.xp-bad):not(.xp-warn) li::before{
+      content:""; position:absolute; inset-inline-start:3px; top:.78em; width:6px; height:6px; border-radius:50%; background:var(--c);
     }
     .q-explain-box.xp .xp-sec.xp-key{
       --c:#d97706;
@@ -3866,7 +3889,7 @@ function xpEnhance(html){
     const doc = new DOMParser().parseFromString('<div id="xpr">' + html + '</div>', 'text/html');
     const root = doc.getElementById('xpr');
     const out = doc.createElement('div');
-    const kinds = { '⚠':'warn', '📖':'con', '✅':'ok', '❌':'bad', '📊':'tbl', '🧠':'mne', '🎯':'key' };
+    const kinds = { '⚠':'warn', '📖':'con', '✅':'ok', '❌':'bad', '📊':'tbl', '🧠':'mne', '🎯':'key', '💡':'pearl', '📚':'src' };
     let cur = null;
     Array.from(root.childNodes).forEach(n=>{
       if(n.nodeType === 1 && n.tagName === 'H4'){
@@ -7774,29 +7797,161 @@ function splitInlineOptions(line){
 /* ---------- استيراد الأسئلة بصيغة JSON ---------- */
 const IMPORT_JSON_EXAMPLE = `[
   {
-    "question": "What is the normal adult resting heart rate?",
-    "options": ["20-40 bpm", "60-100 bpm", "120-160 bpm", "160-200 bpm"],
+    "question": "A nurse is caring for a client with left-sided heart failure. Which finding should the nurse expect?",
+    "options": [
+      "Pitting edema of the ankles",
+      "Crackles at the lung bases",
+      "Jugular vein distention",
+      "Hepatomegaly"
+    ],
     "answer": "B",
     "explanation": {
-      "warning": "Don't confuse **resting** heart rate (60-100) with **maximum** heart rate (~220 - age).",
-      "concept": "Heart rate is the number of ventricular contractions per minute, measured at rest, seated, and calm.",
-      "correct": "Adults at rest normally have 60-100 bpm.",
+      "warning": [
+        "**Left-sided** HF = congestion in the **LUNGS**. **Right-sided** HF = congestion in the **BODY** (edema, JVD, liver). This is the #1 trap in HF questions.",
+        "Most common cause of right-sided HF is **left-sided HF**, so a client can have both signs at once. Always read which side the question asks about."
+      ],
+      "concept": [
+        "**Heart failure (HF)** is a clinical syndrome in which the heart cannot pump enough blood to meet the body's metabolic needs, or can do so only at high filling pressures. It is a **pump** problem, not a rhythm problem.",
+        "By ejection fraction (EF; normal 55-70%): **HFrEF** (systolic, EF 40% or less) = weak contraction; **HFpEF** (diastolic, EF 50% or more) = stiff ventricle that fills poorly.",
+        "**Backward failure:** when the left ventricle fails, blood backs up into the left atrium and pulmonary veins, so fluid leaks into the alveoli (pulmonary congestion). When the right ventricle fails, blood backs up into the systemic veins, so fluid collects in the legs, liver and abdomen."
+      ],
+      "sections": [
+        {
+          "title": "Left-sided HF: what you will see (think LUNGS)",
+          "items": [
+            "**Dyspnea**, **orthopnea** (needs pillows), and **PND** (wakes up short of breath at night)",
+            "**Crackles** (rales) at the lung bases, dry cough; pink frothy sputum means acute pulmonary edema",
+            "**S3 gallop** (ventricular gallop) and tachycardia",
+            "Fatigue and weakness, from low cardiac output",
+            "Restlessness or confusion, from low brain perfusion; **oliguria**"
+          ]
+        },
+        {
+          "title": "Right-sided HF: what you will see (think BODY)",
+          "items": [
+            "**Dependent pitting edema** (ankles, sacrum if bedridden) and rapid weight gain",
+            "**JVD** (jugular vein distention) and positive hepatojugular reflux",
+            "**Hepatomegaly** with RUQ pain, then **ascites**",
+            "Anorexia, nausea and bloating from gut congestion"
+          ],
+          "table": {
+            "title": "Left vs Right-sided HF",
+            "headers": [
+              "Feature",
+              "Left-sided",
+              "Right-sided"
+            ],
+            "rows": [
+              [
+                "Blood backs up into",
+                "Lungs",
+                "Systemic veins"
+              ],
+              [
+                "Key signs",
+                "Crackles, dyspnea, orthopnea, S3",
+                "Edema, JVD, hepatomegaly, ascites"
+              ],
+              [
+                "Main problem",
+                "Pulmonary congestion",
+                "Systemic congestion"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Priority nursing care",
+          "steps": [
+            "Airway and breathing first: sit the client in **high Fowler's**, check SpO2, give oxygen if hypoxic.",
+            "Give prescribed meds: **loop diuretics** (furosemide), **ACE inhibitors / ARBs**, **beta-blockers**; monitor potassium and kidney function.",
+            "Weigh the client **daily**, same scale, same time, after voiding, before breakfast.",
+            "Keep strict **intake and output**; restrict sodium as ordered.",
+            "Teach the client to report weight gain of 2-3 lb (1-1.5 kg) in 24 hours or 5 lb (2.3 kg) in a week."
+          ]
+        }
+      ],
+      "correct": "Crackles at the lung bases result from fluid backing up from the failing **left** ventricle into the pulmonary circulation. This is the classic left-sided finding.",
       "wrong": {
-        "A": "20-40 bpm is severe bradycardia, seen only in athletes or pathology.",
-        "C": "120-160 bpm is tachycardia at rest.",
-        "D": "160-200 bpm is near maximal exertion, not resting."
+        "A": "Peripheral pitting edema is a **right-sided** sign (systemic venous congestion).",
+        "C": "JVD is a **right-sided** sign: the failing right ventricle cannot empty the venous system.",
+        "D": "Hepatomegaly is a **right-sided** sign caused by blood backing up into the liver."
       },
-      "table": { "title": "Rate ranges", "headers": ["State", "Rate"], "rows": [["Bradycardia", "< 60"], ["Normal", "60-100"], ["Tachycardia", "> 100"]] },
-      "mnemonic": "60 to 100 = normal, below is slow, above is fast.",
-      "takeaway": "Resting HR: 60-100 bpm."
+      "table": {
+        "title": "Quick HF classification",
+        "headers": [
+          "Type",
+          "EF",
+          "Problem"
+        ],
+        "rows": [
+          [
+            "HFrEF (systolic)",
+            "40% or less",
+            "Weak pump"
+          ],
+          [
+            "HFpEF (diastolic)",
+            "50% or more",
+            "Stiff ventricle, poor filling"
+          ]
+        ]
+      },
+      "mnemonic": {
+        "title": "FACES (symptoms of HF)",
+        "text": "Left = Lungs, Right = Rest of body.",
+        "breakdown": [
+          "F: Fatigue",
+          "A: Activity limitation",
+          "C: Chest congestion / cough",
+          "E: Edema, ankle swelling",
+          "S: Shortness of breath"
+        ]
+      },
+      "pearl": "NCLEX tip: the most reliable day-to-day indicator of fluid status is **daily weight** (1 kg of weight gain is roughly 1 L of retained fluid). Early left-sided HF often shows only a dry cough and bibasilar crackles.",
+      "takeaway": "Left-sided HF = lungs (crackles, dyspnea, orthopnea, S3). Right-sided HF = body (edema, JVD, hepatomegaly).",
+      "reference": "Medical-Surgical Nursing (Lewis), Heart Failure chapter; NCLEX-RN test plan: Physiological Adaptation."
     },
-    "tags": ["Level: Easy", "Source: Guyton"]
+    "tags": [
+      "Level: Medium",
+      "Topic: Heart failure",
+      "Ref: NCLEX-RN"
+    ]
   }
 ]`;
+const IMPORT_JSON_PROMPT = `You are a senior nursing / medical educator writing exam-prep question banks (NCLEX / university style).
+Reference to follow: [PUT THE REFERENCE HERE, e.g. NCLEX-RN, Lewis Medical-Surgical Nursing, Potter & Perry Fundamentals, Guyton].
+
+Convert the questions I give you into ONE valid JSON array and return ONLY the JSON (no markdown fences, no text before or after, no double quotes inside strings, use apostrophes instead).
+
+For every question use this shape:
+{ "question": "...", "options": ["...","...","...","..."], "answer": "B",
+  "explanation": { ... }, "tags": ["Level: Easy|Medium|Hard", "Topic: ...", "Ref: ..."] }
+
+The explanation must be rich enough that the student never needs another source. Use these fields in this order (all optional, but include every one that fits the question):
+- "warning": array of 1-2 short lines about the most commonly CONFUSED point (similar terms, left vs right, look-alike drugs, etc.). Skip if nothing is commonly confused.
+- "concept": array of 2-4 paragraphs that teach the topic of the question from scratch: definition, classification, pathophysiology / mechanism, normal values, causes.
+- "sections": array of 2-4 sections. Each has a "title" and any of: "text" (paragraph), "items" (3-6 bullets), "steps" (numbered, for procedures and priority nursing actions in order), "table" or "tables". Choose sections that fit the topic: signs and symptoms, investigations, medications (action / side effects / nursing considerations), complications, nursing interventions, patient teaching, anatomy, etc.
+- "correct": why the right answer is right, linked to the mechanism.
+- "wrong": object { "A": "...", "C": "...", "D": "..." } explaining why EACH wrong option is wrong, and what it would actually be correct for.
+- "table": { "title", "headers": [...], "rows": [[...]] } ONLY when comparing things (types, drugs, left vs right, normal vs abnormal values). Use "tables": [ ... ] for more than one. Never add a table just to fill space.
+- "mnemonic": a real, well-known mnemonic only (string, or { "title", "text", "breakdown": ["F: ...","A: ..."] }). Skip if there is no good one. Do not invent weak ones.
+- "pearl": one exam tip (NCLEX priority rule, high-yield value, typical trap).
+- "takeaway": one-sentence summary to memorize.
+- "reference": the textbook / chapter name. Only cite what you are sure exists. If unsure, omit it.
+
+Rules:
+- Use **double asterisks** for bold on key terms, values and drug names.
+- Write in English. Be medically accurate; include normal ranges and doses only when you are certain.
+- Length target: 250-500 words per explanation. Longer for core concepts, shorter for simple recall questions.
+- Exactly one correct answer. Keep the options in the order I gave.`;
 function importJsonHelpHtml(){
   return `<details style="margin:0 0 14px; font-size:12.5px;"><summary style="cursor:pointer; font-weight:700;">صيغة JSON المطلوبة (مثال)</summary>
-    <pre class="i18n-skip" dir="ltr" style="text-align:left; overflow:auto; padding:10px; border:1px dashed var(--teal); border-radius:8px; user-select:all;">${escapeHtml(IMPORT_JSON_EXAMPLE)}</pre>
-    <p class="hint">"answer" تقبل حرف الخيار أو نصه. من خيارين إلى 5 خيارات، و"explanation" و"tags" اختياريان. "explanation" ممكن تكون نصًا عاديًا، أو كائنًا مفصّلًا بهذا الترتيب: <b>warning</b> (مربع أحمر للمعلومة اللي بتتلخبط) ← <b>concept</b> (شرح مفهوم السؤال) ← <b>correct</b> (ليش الإجابة صح) ← <b>wrong</b> (ليش كل خيار غلط) ← <b>table</b> ← <b>mnemonic</b> ← <b>takeaway</b>. كل الحقول اختيارية، و"warning" و"concept" تقبل نصًا أو قائمة نصوص، و**نص** بين نجمتين يصير عريض.</p></details>`;
+    <pre class="i18n-skip" dir="ltr" style="text-align:left; overflow:auto; max-height:320px; padding:10px; border:1px dashed var(--teal); border-radius:8px; user-select:all;">${escapeHtml(IMPORT_JSON_EXAMPLE)}</pre>
+    <p class="hint">"answer" تقبل حرف الخيار أو نصه. من خيارين إلى 5 خيارات، و"explanation" و"tags" اختياريان. "explanation" ممكن تكون نصًا عاديًا، أو كائنًا مفصّلًا بهذا الترتيب: <b>warning</b> (مربع أحمر بعلامة تنبيه للمعلومة اللي بتتلخبط) ← <b>concept</b> (شرح المفهوم من الصفر) ← <b>sections</b> (أقسام بعناوين من عندك، وكل قسم فيه <b>text</b> / <b>items</b> / <b>steps</b> مرقّمة / <b>table</b> أو <b>tables</b>) ← <b>correct</b> (ليش الإجابة صح) ← <b>wrong</b> (ليش كل خيار غلط) ← <b>table</b> أو <b>tables</b> ← <b>mnemonic</b> (نص، أو كائن فيه title / text / breakdown) ← <b>pearl</b> (نصيحة امتحان) ← <b>takeaway</b> ← <b>reference</b> (المرجع). كل الحقول اختيارية، وأغلبها تقبل نصًا أو قائمة نصوص، و**نص** بين نجمتين يصير عريض.</p></details>
+  <details style="margin:0 0 14px; font-size:12.5px;"><summary style="cursor:pointer; font-weight:700;">برومبت جاهز للذكاء الاصطناعي (تفسير مفصّل)</summary>
+    <p class="hint">انسخه كامل، بدّل [PUT THE REFERENCE HERE] بالمرجع اللي بدك إياه (مثلًا NCLEX)، وألصقه مع الأسئلة.</p>
+    <pre class="i18n-skip" dir="ltr" style="text-align:left; overflow:auto; max-height:320px; padding:10px; border:1px dashed var(--teal); border-radius:8px; white-space:pre-wrap; user-select:all;">${escapeHtml(IMPORT_JSON_PROMPT)}</pre></details>`;
 }
 function stripJsonFence(raw){
   return String(raw || '').replace(/^\uFEFF/, '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
@@ -7811,22 +7966,66 @@ function stripJsonFence(raw){
 function buildExplanationHtml(ex, options){
   const txt = v => escapeHtml(String(v ?? '').trim()).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
   const head = (title, color) => `<h4 style="color: ${color};">${title}</h4>`;
+  const lines = v => [].concat(v ?? []).map(x => String(x ?? '').trim()).filter(Boolean);
+  const paras = v => lines(v).map(x => `<div>${txt(x)}</div>`).join('');
+  const list = (v, tag) => { const l = lines(v); return l.length ? `<${tag || 'ul'}>${l.map(x => `<li>${txt(x)}</li>`).join('')}</${tag || 'ul'}>` : ''; };
+  const tableHtml = t => {
+    if(!t || !Array.isArray(t.rows) || !t.rows.length) return '';
+    const row = (cells, tag) => `<tr>${[].concat(cells).map(c => `<${tag}>${txt(c)}</${tag}>`).join('')}</tr>`;
+    return `<table><tbody>${t.headers ? row(t.headers, 'th') : ''}${t.rows.map(r => row(r, 'td')).join('')}</tbody></table>`;
+  };
+  const tablesOf = o => [].concat(o.tables ?? [], o.table ?? []).filter(t => t && typeof t === 'object');
   let out = '';
-  const lines = v => [].concat(v).map(x => String(x ?? '').trim()).filter(Boolean);
+
+  /* 1) مربع التنبيه الأحمر (الرمز يُرسم بالـ CSS) */
   const wl = lines(ex.warning ?? ex.alert ?? ex.confusion);
-  if(wl.length) out += head('⚠️ Watch out — don\'t confuse', '#dc2626') + (wl.length > 1 ? `<ul>${wl.map(x=>`<li>${txt(x)}</li>`).join('')}</ul>` : `<div>${txt(wl[0])}</div>`);
+  if(wl.length) out += head('⚠️ Watch out — don\'t confuse', '#dc2626') + (wl.length > 1 ? list(wl) : `<div>${txt(wl[0])}</div>`);
+
+  /* 2) شرح المفهوم */
   const cl = lines(ex.concept ?? ex.topic ?? ex.background);
-  if(cl.length) out += head('📖 The concept', '#0d9488') + cl.map(x=>`<div>${txt(x)}</div>`).join('');
-  if(ex.correct) out += head('✅ Why this is correct', '#0f9f6e') + `<div>${txt(ex.correct)}</div>`;
+  if(cl.length) out += head('📖 The concept', '#0d9488') + paras(cl);
+
+  /* 3) أقسام إضافية: نص + نقاط + خطوات مرقّمة + جداول */
+  (Array.isArray(ex.sections) ? ex.sections : []).forEach(sec => {
+    if(!sec || typeof sec !== 'object') return;
+    const title = String(sec.title ?? '').trim();
+    const body = lines(sec.text ?? sec.paragraphs);
+    const items = lines(sec.items ?? sec.points);
+    const steps = lines(sec.steps);
+    const tbls = tablesOf(sec);
+    if(!title && !body.length && !items.length && !steps.length && !tbls.length) return;
+    out += head(txt(title || 'Details'), '#0d9488') + body.map(x => `<div>${txt(x)}</div>`).join('') + list(items, 'ul') + list(steps, 'ol')
+      + tbls.map(t => (t.title ? `<div><b>${txt(t.title)}</b></div>` : '') + tableHtml(t)).join('');
+  });
+
+  /* 4) الإجابة الصحيحة + سبب خطأ البقية */
+  if(ex.correct) out += head('✅ Why this is correct', '#0f9f6e') + paras(ex.correct);
   const wrong = Object.entries(ex.wrong || {});
-  if(wrong.length) out += head('❌ Why the other options are wrong', '#dc2626') + `<ul>${wrong.map(([k, v])=>{ const name = /^[A-E]$/i.test(k) ? (options[k.toUpperCase().charCodeAt(0) - 65] || k) : k; return `<li><b>${txt(name)}:</b> ${txt(v)}</li>`; }).join('')}</ul>`;
-  const t = ex.table;
-  if(t && Array.isArray(t.rows) && t.rows.length){
-    const row = (cells, tag) => `<tr>${[].concat(cells).map(c=>`<${tag}>${txt(c)}</${tag}>`).join('')}</tr>`;
-    out += head('📊 ' + txt(t.title || 'Comparison'), '#2563eb') + `<table><tbody>${t.headers ? row(t.headers, 'th') : ''}${t.rows.map(r=>row(r, 'td')).join('')}</tbody></table>`;
+  if(wrong.length) out += head('❌ Why the other options are wrong', '#dc2626') + `<ul>${wrong.map(([k, v]) => { const name = /^[A-E]$/i.test(k) ? (options[k.toUpperCase().charCodeAt(0) - 65] || k) : k; return `<li><b>${txt(name)}:</b> ${txt(v)}</li>`; }).join('')}</ul>`;
+
+  /* 5) جدول أو أكثر */
+  tablesOf(ex).forEach(t => {
+    const h = tableHtml(t);
+    if(h) out += head('📊 ' + txt(t.title || 'Comparison'), '#2563eb') + h;
+  });
+
+  /* 6) نيمونيك: نص، أو قائمة، أو كائن {title, text, breakdown} */
+  const mn = ex.mnemonic;
+  if(mn){
+    if(typeof mn === 'object' && !Array.isArray(mn)){
+      const bd = lines(mn.breakdown ?? mn.items ?? mn.letters);
+      out += head('🧠 Mnemonic' + (mn.title ? ' — ' + txt(mn.title) : ''), '#7c3aed') + paras(mn.text ?? mn.phrase ?? mn.meaning) + list(bd);
+    } else {
+      out += head('🧠 Mnemonic', '#7c3aed') + paras(mn);
+    }
   }
-  if(ex.mnemonic) out += head('🧠 Mnemonic', '#7c3aed') + `<div>${txt(ex.mnemonic)}</div>`;
-  if(ex.takeaway) out += head('🎯 Key point', '#d97706') + `<div>${txt(ex.takeaway)}</div>`;
+
+  /* 7) نصيحة امتحان / سريرية + الخلاصة + المرجع */
+  const pl = lines(ex.pearl ?? ex.tip ?? ex.nclex ?? ex.clinicalPearl);
+  if(pl.length) out += head('💡 Exam / clinical pearl', '#0284c7') + paras(pl);
+  if(ex.takeaway) out += head('🎯 Key point', '#d97706') + paras(ex.takeaway);
+  const rf = lines(ex.reference ?? ex.references ?? ex.source);
+  if(rf.length) out += head('📚 Reference', '#64748b') + paras(rf);
   return out;
 }
 
