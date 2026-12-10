@@ -3828,8 +3828,7 @@ function injectExplainStyles(){
     /* الخط الغامق: تظليل خفيف بلون القسم ليبرز أهم الكلمات */
     .q-explain-box.xp .xp-sec b, .q-explain-box.xp .xp-sec strong{
       font-weight:800;
-      background:linear-gradient(transparent 58%, color-mix(in srgb, var(--c) 24%, transparent) 58%);
-      padding:0 2px; border-radius:2px;
+      background:none; padding:0;
     }
     .q-explain-box.xp .xp-sec.xp-warn{ font-weight:700; font-size:15px; }
     .q-explain-box.xp .xp-sec.xp-warn b, .q-explain-box.xp .xp-sec.xp-warn strong{
@@ -7818,7 +7817,6 @@ const IMPORT_JSON_EXAMPLE = `[
       "Hepatomegaly"
     ],
     "answer": "B",
-    "source": "NCLEX-RN: Lewis Medical-Surgical Nursing, Heart Failure chapter",
     "explanation": {
       "warning": [
         "**Left-sided HF = LUNGS. Right-sided HF = BODY.** Left-sided means congestion in the lungs; right-sided means congestion in the body (edema, JVD, liver). This is the #1 trap in HF questions.",
@@ -7938,7 +7936,6 @@ Convert the questions I give you into ONE valid JSON array and return ONLY the J
 
 For every question use this shape:
 { "question": "...", "options": ["...","...","...","..."], "answer": "B",
-  "source": "textbook / chapter or exam source (shown ABOVE the question, so it is NOT part of the explanation)",
   "explanation": { ... }, "tags": ["Level: Easy|Medium|Hard", "Topic: ..."] }
 
 The explanation must be rich enough that the student never needs another source. Use these fields in this order (all optional, but include every one that fits the question):
@@ -7952,18 +7949,18 @@ The explanation must be rich enough that the student never needs another source.
 - "pearl": one exam tip (NCLEX priority rule, high-yield value, typical trap).
 - "takeaway": one-sentence summary to memorize.
 
-"source": cite only a textbook / chapter you are sure exists. If unsure, write only the reference name I gave you.
+Do NOT include any "source" or reference field anywhere.
 
 Rules:
-- Use **double asterisks** for bold. Bold the most important things: in "warning" bold the core rule or contrast (the key sentence), and elsewhere bold key terms, diagnoses, drug names, critical values and priority actions. Do not bold whole paragraphs; about 10-15% of the text at most.
+- Use **double asterisks** for bold, sparingly. In "warning" bold only the core rule or contrast (the key sentence). Elsewhere bold only the few most critical terms (key diagnosis, drug name, critical value, priority action): at most 5-8% of the text, never whole sentences or paragraphs.
 - Write in English. Be medically accurate; include normal ranges and doses only when you are certain.
-- Do not put the source or reference inside "explanation".
+- Do not put any source or reference inside "explanation" and do not add a "source" field.
 - Length target: 250-500 words per explanation. Longer for core concepts, shorter for simple recall questions.
 - Exactly one correct answer. Keep the options in the order I gave.`;
 function importJsonHelpHtml(){
   return `<details style="margin:0 0 14px; font-size:12.5px;"><summary style="cursor:pointer; font-weight:700;">صيغة JSON المطلوبة (مثال)</summary>
     <pre class="i18n-skip" dir="ltr" style="text-align:left; overflow:auto; max-height:320px; padding:10px; border:1px dashed var(--teal); border-radius:8px; user-select:all;">${escapeHtml(IMPORT_JSON_EXAMPLE)}</pre>
-    <p class="hint">"answer" تقبل حرف الخيار أو نصه. من خيارين إلى 5 خيارات، و"explanation" و"tags" اختياريان. "explanation" ممكن تكون نصًا عاديًا، أو كائنًا مفصّلًا بهذا الترتيب: <b>warning</b> (مربع أحمر بعلامة تنبيه للمعلومة اللي بتتلخبط) ← <b>concept</b> (شرح المفهوم من الصفر) ← <b>sections</b> (أقسام بعناوين من عندك، وكل قسم فيه <b>text</b> / <b>items</b> / <b>steps</b> مرقّمة / <b>table</b> أو <b>tables</b>) ← <b>correct</b> (ليش الإجابة صح) ← <b>wrong</b> (ليش كل خيار غلط) ← <b>table</b> أو <b>tables</b> ← <b>mnemonic</b> (نص، أو كائن فيه title / text / breakdown) ← <b>pearl</b> (نصيحة امتحان) ← <b>takeaway</b>. المصدر بنكتبه بحقل <b>source</b> على مستوى السؤال (مش داخل التفسير) وبيظهر كوسم فوق نص السؤال. كل الحقول اختيارية، وأغلبها تقبل نصًا أو قائمة نصوص، و**نص** بين نجمتين يصير عريض.</p></details>
+    <p class="hint">"answer" تقبل حرف الخيار أو نصه. من خيارين إلى 5 خيارات، و"explanation" و"tags" اختياريان. "explanation" ممكن تكون نصًا عاديًا، أو كائنًا مفصّلًا بهذا الترتيب: <b>warning</b> (مربع أحمر بعلامة تنبيه للمعلومة اللي بتتلخبط) ← <b>concept</b> (شرح المفهوم من الصفر) ← <b>sections</b> (أقسام بعناوين من عندك، وكل قسم فيه <b>text</b> / <b>items</b> / <b>steps</b> مرقّمة / <b>table</b> أو <b>tables</b>) ← <b>correct</b> (ليش الإجابة صح) ← <b>wrong</b> (ليش كل خيار غلط) ← <b>table</b> أو <b>tables</b> ← <b>mnemonic</b> (نص، أو كائن فيه title / text / breakdown) ← <b>pearl</b> (نصيحة امتحان) ← <b>takeaway</b>. كل الحقول اختيارية، وأغلبها تقبل نصًا أو قائمة نصوص، و**نص** بين نجمتين يصير عريض.</p></details>
   <details style="margin:0 0 14px; font-size:12.5px;"><summary style="cursor:pointer; font-weight:700;">برومبت جاهز للذكاء الاصطناعي (تفسير مفصّل)</summary>
     <p class="hint">انسخه كامل، بدّل [PUT THE REFERENCE HERE] بالمرجع اللي بدك إياه (مثلًا NCLEX)، وألصقه مع الأسئلة.</p>
     <pre class="i18n-skip" dir="ltr" style="text-align:left; overflow:auto; max-height:320px; padding:10px; border:1px dashed var(--teal); border-radius:8px; white-space:pre-wrap; user-select:all;">${escapeHtml(IMPORT_JSON_PROMPT)}</pre></details>`;
@@ -8071,7 +8068,7 @@ function parseQuestionsFromJson(text, maxOpts){
       options = options.map(o => o.replace(/^[A-Ea-e][).]\s+/, ''));
     }
     const found = correct >= 0 && correct < options.length;
-    return { question, options, correctIndex: found ? correct : 0, correctFound: found, explanation: str(q.explanation), explanationHtml: (q.explanation && typeof q.explanation === 'object') ? buildExplanationHtml(q.explanation, options) : '', tags: (()=>{ const t = parseQNotes(q.tags ?? q.notes); const srcTxt = str(q.source ?? q.reference ?? q.ref ?? (q.explanation && typeof q.explanation === 'object' ? (q.explanation.reference ?? q.explanation.source) : '')); if(srcTxt && !t.some(x => /^(?:📚\s*)?(?:source|المصدر)\s*[:：]/i.test(x))) t.unshift('📚 Source: ' + srcTxt); return t; })() };
+    return { question, options, correctIndex: found ? correct : 0, correctFound: found, explanation: str(q.explanation), explanationHtml: (q.explanation && typeof q.explanation === 'object') ? buildExplanationHtml(q.explanation, options) : '', tags: (()=>{ const t = parseQNotes(q.tags ?? q.notes); const srcTxt = ''; if(srcTxt && !t.some(x => /^(?:📚\s*)?(?:source|المصدر)\s*[:：]/i.test(x))) t.unshift('📚 Source: ' + srcTxt); return t; })() };
   });
   if(bad.length) throw new Error(`في ${bad.length} سؤال غير صالح (أرقامها: ${bad.slice(0, 10).join(', ')}). كل سؤال لازم يكون له "question" ومن 2 إلى ${maxOpts} خيارات في "options".`);
   return results;
