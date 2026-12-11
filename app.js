@@ -663,7 +663,7 @@ function courseSections(courseId){
    فبدل 14 استعلام select منفصل (واحد لكل مفتاح عبر getData)، نجيبهم كلهم
    بطلب واحد via `.in('key', [...])` ثم نوزّع النتائج محليًا. */
 const INIT_DATA_KEYS = ['courses','lectures',
-  'content','design','notifications','teachers','books','store_settings'];
+  'content','design','notifications','teachers','books','store_settings','recall_settings'];
 async function fetchInitDataBulk(){
   if(!supabaseClient) return {};
   try{
@@ -694,6 +694,7 @@ async function initData(){
   state.coupons = []; state.bankCoupons = []; state.bankAccess = [];
   state.notifications = Array.isArray(pick('notifications')) ? pick('notifications') : [];
   state.books = Array.isArray(pick('books')) ? pick('books') : [];
+  state.recallSettings = Object.assign({ enabled:true }, pick('recall_settings') || {});
   state.storeSettings = Object.assign({ visible:false }, pick('store_settings') || {});   // MEDIX STORE: مخفي افتراضيًا
   state.content = Object.assign({}, CONTENT_DEFAULTS, pick('content'));
   state.design = Object.assign({}, DESIGN_DEFAULTS, pick('design'));
@@ -3018,11 +3019,11 @@ function pageStudentSpace(){
         </div>
         <span style="background:#fff; color:var(--navy); font-weight:800; font-size:13.5px; padding:9px 18px; border-radius:99px; flex-shrink:0;">عرض إحصائياتي ←</span>
       </a>
-      <div class="rc-entry">
+      ${isRecallEnabled() ? `<div class="rc-entry">
         <div class="rc-entry-ic" aria-hidden="true">📝</div>
         <div class="rc-entry-tx"><b>متذكر سؤال من الامتحان؟</b><p>شاركنا اللي بتذكره، وعن كل سؤال بنعتمده بتنزل نقطة على حسابك.</p></div>
         <div class="rc-entry-ac"><a class="rc-entry-btn" href="/recall">شارك سؤال</a><a class="rc-entry-link" href="/my-recall">مساهماتي ونقاطي</a></div>
-      </div>
+      </div>` : ''}
       <div class="option-cards" style="margin-top:6px;">
         <a href="/my-courses" class="option-card" style="text-decoration:none; display:block;">
           <div style="font-size:30px; margin-bottom:10px;">📘</div>
@@ -9619,6 +9620,12 @@ function rcNotGate(msg){
   return `<section class="section"><div class="container"><div class="empty-state" dir="ltr" lang="en"><h3>${msg}</h3><p><a href="/login" style="color:var(--teal); font-weight:800;">Log in</a></p></div></div></section>`;
 }
 
+/* إظهار/إخفاء الميزة عن الطلاب (يتحكم فيه المشرف من /admin-recall) — الافتراضي: ظاهرة */
+function isRecallEnabled(){ return !(state.recallSettings && state.recallSettings.enabled === false); }
+function rcUnavailable(){
+  return `<section class="section"><div class="container"><div class="empty-state" dir="ltr" lang="en"><h3>This feature isn’t available right now.</h3><a class="btn small" href="/student-space">← My space</a></div></div></section>`;
+}
+
 /* ---------------- الأنماط ---------------- */
 function injectRecallStyles(){
   if(document.getElementById('rcStyles')) return;
@@ -9829,6 +9836,7 @@ function rcDoneHtml(){
 }
 function pageRecall(id){
   if(!state.session || state.session.type !== 'student') return rcNotGate('Please log in as a student first');
+  if(!isRecallEnabled()) return rcUnavailable();
   const r = rcEnsureRun(id);
   const wrap = inner => `<section class="section"><div class="container"><div class="rc" dir="ltr" lang="en">${inner}</div></div></section>`;
   if(r.error) return wrap(`<div class="empty-state"><h3>${escapeHtml(r.error)}</h3><a class="btn small" href="/student-space">← My space</a></div>`);
@@ -9918,6 +9926,7 @@ async function rcLoadMine(force){
 }
 function pageMyRecall(){
   if(!state.session || state.session.type !== 'student') return rcNotGate('Please log in as a student first');
+  if(!isRecallEnabled()) return rcUnavailable();
   const wrap = inner => `<section class="section"><div class="container"><div class="rc" dir="ltr" lang="en">${inner}</div></div></section>`;
   const head = `<div class="rc-top"><h2>📝 My contributions</h2><div style="display:flex; gap:8px; flex-wrap:wrap;"><a class="btn small teal solid" href="/recall">➕ Add a question</a><a class="btn small" href="/student-space">← My space</a></div></div>`;
   if(rcMine.error) return wrap(`${head}<div class="empty-state"><p>${escapeHtml(rcMine.error)}</p><button class="btn small" id="rcMineRetry">🔄 Retry</button></div>`);
@@ -9935,7 +9944,7 @@ function pageMyRecall(){
     </div>`).join('') : `<div class="empty-state" style="padding:30px;"><p>You haven’t sent any contributions yet. Your first question starts your balance 🎯</p></div>`}`);
 }
 function bindMyRecallEvents(){
-  if(!state.session || state.session.type !== 'student') return;
+  if(!state.session || state.session.type !== 'student' || !isRecallEnabled()) return;
   const retry = document.getElementById('rcMineRetry');
   if(retry) retry.addEventListener('click', () => { rcMine.error = ''; rcLoadMine(true); });
   if(!rcMine.loaded && !rcMine.error) rcLoadMine(); else rcFillImages();
@@ -9982,17 +9991,29 @@ function rcAdminCard(it){
     </div>
   </div>`;
 }
+function rcFeatureCard(){
+  return `
+  <div class="card-panel" style="padding:16px 20px; margin-bottom:18px; display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+    <div style="flex:1; min-width:230px;">
+      <b style="font-size:15px;">${isRecallEnabled() ? '🟢 الخيار ظاهر للطلاب' : '🔴 الخيار مخفي عن الطلاب'}</b>
+      <div class="hint" style="margin:3px 0 0;">${isRecallEnabled() ? 'الطلاب بيشوفوا بطاقة «متذكر سؤال» بمساحتهم، والروابط اللي أرسلتها شغّالة.' : 'ما بيشوفه أي طالب، والروابط اللي أرسلتها متوقفة، والسيرفر بيرفض أي إرسال. المساهمات والنقاط المحفوظة ما بتتأثر.'}</div>
+    </div>
+    <button class="btn ${isRecallEnabled() ? '' : 'teal solid'}" id="rcaToggleFeature">${isRecallEnabled() ? '🙈 إخفاء عن الطلاب' : '👁️ إظهار للطلاب'}</button>
+  </div>`;
+}
 function pageAdminRecall(){
   if(!isAdminSession()) return `<section class="section"><div class="wizard-wrap"><div class="empty-state"><h3>غير مصرّح</h3><p>هذه الصفحة مخصّصة للمشرف فقط. <a href="/admin-login" style="color:var(--teal); font-weight:800;">تسجيل دخول المشرف</a></p></div></div></section>`;
   const wrap = inner => `<section class="section"><div class="container">${inner}</div></section>`;
-  if(rcAdmin.error) return wrap(`<div class="empty-state"><h3>تعذّر التحميل</h3><p>${escapeHtml(rcAdmin.error)}</p><button class="btn small" id="rcaRefresh">🔄 إعادة المحاولة</button></div>`);
-  if(!rcAdmin.loaded) return wrap(`<div style="text-align:center; padding:50px 0;"><span class="loading-dot"></span> جارِ التحميل...</div>`);
+  if(rcAdmin.error) return wrap(`${rcFeatureCard()}<div class="empty-state"><h3>تعذّر التحميل</h3><p>${escapeHtml(rcAdmin.error)}</p><button class="btn small" id="rcaRefresh">🔄 إعادة المحاولة</button></div>`);
+  if(!rcAdmin.loaded) return wrap(`${rcFeatureCard()}<div style="text-align:center; padding:50px 0;"><span class="loading-dot"></span> جارِ التحميل...</div>`);
   const f = rcAdmin.form, items = rcAdmin.items, shown = rcAdminFiltered();
   const cnt = k => items.filter(i => i.status === k).length;
   const usedCourses = [...new Set(items.map(i => i.courseId))];
   const opt = (v, t, sel) => `<option value="${hubAttr(v)}"${sel ? ' selected' : ''}>${escapeHtml(t)}</option>`;
   return wrap(`
   <div class="toolbar"><h2>📝 مساهمات الطلاب (متذكر سؤال)</h2><div class="toolbar-actions"><button class="btn small" id="rcaRefresh">🔄 تحديث</button></div></div>
+
+  ${rcFeatureCard()}
 
   <div class="card-panel" style="padding:20px 22px; margin-bottom:18px;">
     <h3 style="font-size:16px; margin:0 0 4px;">🔗 رابط جديد لامتحان</h3>
@@ -10051,6 +10072,13 @@ async function rcNotifyStudent(it, approve, reason){
     await setData('notifications', state.notifications, true);
   }catch(e){ console.error('rcNotifyStudent failed', e); }
 }
+async function rcToggleFeature(){
+  const next = !isRecallEnabled();
+  const val = Object.assign({}, state.recallSettings, { enabled: next });
+  const { error } = await supabaseClient.from('medora_data').upsert({ key:'recall_settings', value:val, updated_at:new Date().toISOString() });
+  if(error){ console.error('rcToggleFeature failed', error); alert('تعذّر حفظ الإعداد. جرّب مرة ثانية.'); return; }
+  state.recallSettings = val; render();
+}
 async function rcCreateSession(){
   const f = rcAdmin.form;
   if(!f.courseId){ alert('اختر المادة أولًا.'); return; }
@@ -10064,6 +10092,7 @@ function bindRecallAdminEvents(){
   if(!isAdminSession()) return;
   const $ = x => document.getElementById(x), on = (id, ev, fn) => { const el = $(id); if(el) el.addEventListener(ev, fn); };
   on('rcaRefresh', 'click', () => { rcAdmin.error = ''; rcLoadAdmin(true); });
+  on('rcaToggleFeature', 'click', rcToggleFeature);
   if(!rcAdmin.loaded){ if(!rcAdmin.error) rcLoadAdmin(); return; }
   const f = rcAdmin.form;
   on('rcaCourse', 'change', e => { f.courseId = e.target.value; });
