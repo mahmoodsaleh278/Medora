@@ -10095,9 +10095,27 @@ async function rcNotifyStudent(it, approve, reason){
 async function rcToggleFeature(){
   const next = !isRecallEnabled();
   const val = Object.assign({}, state.recallSettings, { enabled: next });
-  const { error } = await supabaseClient.from('medora_data').upsert({ key:'recall_settings', value:val, updated_at:new Date().toISOString() });
-  if(error){ console.error('rcToggleFeature failed', error); alert('تعذّر حفظ الإعداد. جرّب مرة ثانية.'); return; }
-  state.recallSettings = val; render();
+  const btn = document.getElementById('rcaToggleFeature'); if(btn) btn.disabled = true;
+  let errMsg = '';
+  try{
+    // الطريقة المفضّلة: دالة آمنة بالسيرفر (ملف recall_toggle.sql)
+    const r = await supabaseClient.rpc('set_recall_enabled', { p_enabled: next });
+    if(!r.error && r.data && r.data.ok){ state.recallSettings = val; render(); return; }
+    if(!r.error && r.data && !r.data.ok){ errMsg = r.data.msg || 'رفض السيرفر العملية.'; }
+    else if(r.error){
+      // الدالة غير موجودة بعد → جرّب الكتابة المباشرة
+      const missing = ['PGRST202','42883','PGRST205'].includes(r.error.code);
+      if(!missing) errMsg = r.error.message || String(r.error.code || '');
+      else{
+        const { error } = await supabaseClient.from('medora_data').upsert({ key:'recall_settings', value:val, updated_at:new Date().toISOString() });
+        if(!error){ state.recallSettings = val; render(); return; }
+        errMsg = (error.message || '') + (error.code ? ' [' + error.code + ']' : '') + '\nشغّل ملف recall_toggle.sql من Supabase SQL Editor.';
+      }
+    }
+  }catch(e){ errMsg = (e && e.message) || String(e); }
+  console.error('rcToggleFeature failed', errMsg);
+  alert('تعذّر حفظ الإعداد.\n' + errMsg);
+  if(btn) btn.disabled = false;
 }
 async function rcCreateSession(){
   const f = rcAdmin.form;
