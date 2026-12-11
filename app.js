@@ -9988,6 +9988,7 @@ function rcAdminCard(it){
       <button class="btn small teal solid" data-rc-ok="${it.id}">✅ ${it.status === 'approved' ? 'تحديث' : 'اعتماد + نقطة'}</button>
       <input type="text" maxlength="300" placeholder="سبب الرفض (اختياري)" value="${hubAttr(it.reason)}" data-rc-why="${it.id}">
       <button class="btn small danger" data-rc-no="${it.id}">❌ ${done && it.status === 'rejected' ? 'مرفوض' : 'رفض'}</button>
+      <button class="btn small" data-rc-del="${it.id}" title="حذف المساهمة نهائيًا">🗑️ حذف</button>
     </div>
   </div>`;
 }
@@ -10062,6 +10063,25 @@ async function rcDecide(id, approve){
   }catch(e){ console.error('rcDecide failed', e); alert(e.userMsg || rcErrMsg(e)); }
   rcAdmin.busy = ''; render();
 }
+async function rcDeleteItem(id){
+  const it = rcAdmin.items.find(x => x.id === id); if(!it || rcAdmin.busy) return;
+  const hadPts = it.status === 'approved' && it.points > 0;
+  const msg = 'حذف هذه المساهمة نهائيًا؟' + (it.images.length ? '\nراح تنحذف صورها كمان (' + it.images.length + ').' : '')
+    + (hadPts ? '\nنقاط الطالب (' + it.points + ') ما راح تنخصم.' : '') + '\nما في رجعة.';
+  if(!confirm(msg)) return;
+  rcAdmin.busy = id;
+  document.querySelectorAll('[data-rc-del="' + id + '"], [data-rc-ok="' + id + '"], [data-rc-no="' + id + '"]').forEach(b => { b.disabled = true; });
+  try{
+    const { error: delErr } = await supabaseClient.from('recall_submissions').delete().eq('id', id);
+    if(delErr) throw delErr;
+    rcAdmin.items = rcAdmin.items.filter(x => x.id !== id);
+    if(it.images.length){
+      const { error: stErr } = await supabaseClient.storage.from(RC_BUCKET).remove(it.images);
+      if(stErr) console.error('rc storage remove failed', stErr);
+    }
+  }catch(e){ console.error('rcDeleteItem failed', e); alert(e.userMsg || rcErrMsg(e)); }
+  rcAdmin.busy = ''; render();
+}
 async function rcNotifyStudent(it, approve, reason){
   try{
     const course = rcCourseName(it.courseId);
@@ -10119,6 +10139,7 @@ function bindRecallAdminEvents(){
   }));
   document.querySelectorAll('[data-rc-ok]').forEach(b => b.addEventListener('click', () => rcDecide(b.dataset.rcOk, true)));
   document.querySelectorAll('[data-rc-no]').forEach(b => b.addEventListener('click', () => rcDecide(b.dataset.rcNo, false)));
+  document.querySelectorAll('[data-rc-del]').forEach(b => b.addEventListener('click', () => rcDeleteItem(b.dataset.rcDel)));
   rcFillImages();
 }
 
