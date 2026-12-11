@@ -9541,9 +9541,12 @@ function rcLink(id){ return location.origin + '/recall/' + id; }
 function rcIdFromRoute(route){ return route && route.startsWith('recall/') ? decodeURIComponent(route.slice(7).split('/')[0].split('?')[0]) : null; }
 function rcCourseName(id){ const c = state.courses.find(x => x.id === id); return c ? c.title : '(مادة محذوفة)'; }
 function rcSecLabel(s){ return SECTION_LABELS[s] || 'كل الأقسام'; }
-function rcMyCourses(){
-  const ids = new Set(state.enrollments.filter(e => e.phone === state.session.phone).map(e => e.courseId));
-  return state.courses.filter(c => ids.has(c.id));
+function rcCourseOptions(showAll){
+  const s = state.session;
+  const mine = new Set(state.enrollments.filter(e => e.phone === s.phone).map(e => e.courseId));
+  return state.courses
+    .filter(c => showAll || mine.has(c.id) || ((!s.major || c.major === s.major) && (!s.university || c.university === s.university || c.university === 'عام')))
+    .slice().sort((a, b) => String(a.title).localeCompare(String(b.title), 'ar'));
 }
 function rcAgo(ms){
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -9644,6 +9647,7 @@ function injectRecallStyles(){
   textarea.rc-in{ min-height:140px; resize:vertical; line-height:1.9; }
   .rc-cnt{ text-align:left; font-size:12px; color:var(--muted); margin-top:4px; direction:ltr; }
   .rc-lock{ padding:12px 14px; border-radius:12px; background:rgba(31,122,140,.10); color:var(--text); font-size:14.5px; }
+  .rc-linkbtn{ display:block; margin-top:8px; padding:0; border:0; background:none; font:inherit; font-size:12.5px; font-weight:800; color:var(--teal,#1f7a8c); cursor:pointer; text-decoration:underline; }
   .rc-chips{ display:flex; gap:8px; flex-wrap:wrap; }
   .rc-chip{ padding:9px 20px; border-radius:99px; border:1.5px solid var(--border,#d3e6eb); background:var(--card,#fff); color:var(--text); font:inherit; font-weight:800; font-size:13.5px; cursor:pointer; }
   .rc-chip.on{ background:var(--teal,#1f7a8c); border-color:var(--teal,#1f7a8c); color:#fff; }
@@ -9727,7 +9731,7 @@ function rcEnsureRun(id){
     let d = {}; try{ d = JSON.parse(localStorage.getItem(RC_DRAFT_KEY + state.session.phone) || '{}') || {}; }catch(e){}
     rcRun = { id:key, session:null, loading:false, error:'', stage: seen ? 'form' : 'intro',
       courseId:d.courseId || '', section:d.section || '', text:d.text || '', options:d.options || '', myAnswer:d.myAnswer || '',
-      files:[], sending:false, msg:'' };
+      files:[], sending:false, msg:'', showAll:false };
   }
   return rcRun;
 }
@@ -9744,7 +9748,6 @@ async function rcLoadSession(id){
     if(!data) r.error = 'هذا الرابط غير صحيح أو انحذف.';
     else if(!data.active) r.error = 'هذا الرابط متوقف حاليًا.';
     else if(data.deadline_at && Date.now() > Number(data.deadline_at)) r.error = 'انتهى موعد استقبال الأسئلة لهذا الرابط.';
-    else if(!rcMyCourses().some(c => c.id === data.course_id)) r.error = 'هذه المادة غير مفعّلة على حسابك.';
     else { r.session = data; r.courseId = data.course_id; if(data.section) r.section = data.section; }
   }catch(e){ console.error('rcLoadSession failed', e); r.error = rcErrMsg(e); }
   r.loading = false;
@@ -9768,18 +9771,21 @@ function rcIntroHtml(){
   </div>`;
 }
 function rcFormHtml(r){
-  const courses = rcMyCourses(), locked = !!r.session;
+  const courses = rcCourseOptions(r.showAll), locked = !!r.session;
+  if(!locked && r.courseId && !courses.some(c => c.id === r.courseId)) r.courseId = '';
+  const who = [state.session.major, state.session.university].filter(Boolean).join(' — ');
   const courseCtl = locked
     ? `<div class="rc-lock"><b class="i18n-skip">${escapeHtml(rcCourseName(r.courseId))}</b></div>`
     : (courses.length
       ? `<select class="rc-in" id="rcCourse"><option value="">اختر المادة…</option>${courses.map(c => `<option value="${hubAttr(c.id)}"${c.id === r.courseId ? ' selected' : ''}>${escapeHtml(c.title)}${c.university && c.university !== 'عام' ? ' — ' + escapeHtml(c.university) : ''}</option>`).join('')}</select>`
-      : `<div class="rc-lock">ما عندك مواد مفعّلة حاليًا. فعّل مادة أولًا ثم ارجع.</div>`);
+      : `<div class="rc-lock">ما لقينا مواد لتخصصك وجامعتك. اضغط «اعرض كل المواد» تحت.</div>`)
+      + `<button type="button" class="rc-linkbtn" id="rcAll">${r.showAll ? 'اعرض مواد تخصصي وجامعتي فقط' : 'مادتي مش موجودة؟ اعرض كل المواد'}</button>`;
   const secLocked = locked && r.session.section;
   const chips = SECTIONS.map(s => `<button type="button" class="rc-chip${r.section === s ? ' on' : ''}" data-rc-sec="${s}"${secLocked && r.session.section !== s ? ' disabled' : ''}>${SECTION_LABELS[s]}</button>`).join('');
   return `
   <div class="rc-top"><h2>📝 أضف سؤالًا من الامتحان</h2><a class="btn small" href="/student-space">→ مساحتي</a></div>
   <form class="rc-card" id="rcForm" novalidate autocomplete="off">
-    <label class="rc-lab">المادة</label>${courseCtl}
+    <label class="rc-lab">المادة${!locked && !r.showAll && who ? ` <small class="i18n-skip">(${escapeHtml(who)})</small>` : ''}</label>${courseCtl}
     <label class="rc-lab">الامتحان <small>(فيرست / ميد / فاينال)</small></label>
     <div class="rc-chips" role="group" aria-label="القسم">${chips}</div>
     <label class="rc-lab" for="rcText">السؤال <small>(اكتب اللي بتذكره، حتى لو مش كامل)</small></label>
@@ -9804,7 +9810,7 @@ function rcDoneHtml(){
   <div class="rc-card rc-done">
     <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" fill="none" stroke="#1f7a8c" stroke-width="3"/><path d="M14 27l8 8 16-17" fill="none" stroke="#1f7a8c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <h2>وصلتنا مساهمتك 🙏</h2>
-    <p>رح نراجعها، وإذا انعتمدت بتنزل النقطة على حسابك وبيوصلك إشعار.</p>
+    <p>رح نراجعها، وإذا تم اعتمادها بتنزل النقطة على حسابك وبيوصلك إشعار.</p>
     <div class="rc-row"><button class="btn teal solid" id="rcAgain" type="button">➕ أضف سؤال ثاني</button><a class="btn" href="/my-recall">مساهماتي ونقاطي</a></div>
   </div>`;
 }
@@ -9826,6 +9832,8 @@ function bindRecallEvents(id){
   const again = $('rcAgain');
   if(again) again.addEventListener('click', () => { r.stage = 'form'; r.msg = ''; render(); });
   const form = $('rcForm'); if(!form) return;
+  const all = $('rcAll');
+  if(all) all.addEventListener('click', () => { r.showAll = !r.showAll; render(); });
   const course = $('rcCourse');
   if(course) course.addEventListener('change', e => { r.courseId = e.target.value; rcSaveDraft(); });
   document.querySelectorAll('[data-rc-sec]').forEach(b => b.addEventListener('click', () => { r.section = r.section === b.dataset.rcSec ? '' : b.dataset.rcSec; rcSaveDraft(); render(); }));
@@ -10025,8 +10033,8 @@ async function rcNotifyStudent(it, approve, reason){
     const course = rcCourseName(it.courseId);
     state.notifications.push({ id:'n' + Date.now(), target:'phones', targetValue:[it.phone], createdAt:Date.now(),
       title: approve ? '✅ تم اعتماد مساهمتك' : '❌ لم تُعتمد مساهمتك',
-      body: approve ? `سؤالك في مادة ${course} انعتمد، ورصيد هذه المساهمة ${it.points} نقطة. شكرًا لمساهمتك 💙`
-                    : `مساهمتك في مادة ${course} ما انعتمدت.${reason ? '\nالسبب: ' + reason : ''}` });
+      body: approve ? `تم اعتماد سؤالك في مادة ${course}، ورصيد هذه المساهمة ${it.points} نقطة. شكرًا لمساهمتك 💙`
+                    : `لم يتم اعتماد مساهمتك في مادة ${course}.${reason ? '\nالسبب: ' + reason : ''}` });
     await setData('notifications', state.notifications, true);
   }catch(e){ console.error('rcNotifyStudent failed', e); }
 }
