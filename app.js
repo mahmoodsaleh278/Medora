@@ -9394,7 +9394,8 @@ function setPageMeta({ title, description, noindex } = {}){
    ثم يستدعي setPageMeta(). صفحات لوحة التحكم والحساب الشخصي تتعلّم
    noindex عشان ما تنفهرس بمحركات البحث. */
 function updateSeoMeta(route){
-  if(route === 'recall' || route.startsWith('recall/') || route === 'my-recall' || route === 'admin-recall'){ setPageMeta({ title: 'متذكر سؤال', noindex: true }); return; }
+  if(route === 'recall' || route.startsWith('recall/') || route === 'my-recall'){ setPageMeta({ title: route === 'my-recall' ? 'My contributions' : 'Recall a question', noindex: true }); return; }
+  if(route === 'admin-recall'){ setPageMeta({ title: 'متذكر سؤال', noindex: true }); return; }
   if(route.startsWith('hy/')){ setPageMeta({ title: 'High Yield', noindex: true }); return; }
   if(route.startsWith('feedback/')){ setPageMeta({ title: 'Feedback', noindex: true }); return; }
   if(route.startsWith('folder/')){ setPageMeta({ title: (hubRun && ((hubRun.data && hubRun.data.title) || (hubRun.pub && hubRun.pub.title))) || 'مجلد المادة', noindex: true }); return; }
@@ -9530,6 +9531,8 @@ function updateSeoMeta(route){
    ========================================================================= */
 const RC_BUCKET = 'recall', RC_MAX_IMG = 4, RC_INTRO_KEY = 'medora_rc_intro', RC_DRAFT_KEY = 'medora_rc_draft_';
 const RC_STATUS = { pending:'قيد المراجعة', approved:'معتمد', rejected:'مرفوض' };
+const RC_STATUS_EN = { pending:'Pending review', approved:'Approved', rejected:'Rejected' };
+const RC_SEC_EN = { first:'First', mid:'Mid', final:'Final' };
 const RC_EMPTY_FORM = { title:'', courseId:'', section:'', examAt:'', deadlineAt:'' };
 let rcRun = null;
 let rcMine = { loaded:false, loading:false, error:'', items:[], balance:0 };
@@ -9539,7 +9542,16 @@ let rcSigned = {}, rcSignedAt = 0;
 /* ---------------- أدوات مساعدة ---------------- */
 function rcLink(id){ return location.origin + '/recall/' + id; }
 function rcIdFromRoute(route){ return route && route.startsWith('recall/') ? decodeURIComponent(route.slice(7).split('/')[0].split('?')[0]) : null; }
-function rcCourseName(id){ const c = state.courses.find(x => x.id === id); return c ? c.title : '(مادة محذوفة)'; }
+function rcCourseName(id, en){ const c = state.courses.find(x => x.id === id); return c ? c.title : (en ? '(deleted course)' : '(مادة محذوفة)'); }
+function rcSecEn(s){ return RC_SEC_EN[s] || 'All'; }
+function rcFmtEn(ms){ return new Date(ms).toLocaleString('en-GB', { dateStyle:'medium', timeStyle:'short' }); }
+function rcAgoEn(ms){
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if(s < 60) return 'just now';
+  const m = Math.round(s / 60); if(m < 60) return m + ' min ago';
+  const h = Math.round(m / 60); if(h < 48) return h + ' h ago';
+  return Math.round(h / 24) + ' days ago';
+}
 function rcSecLabel(s){ return SECTION_LABELS[s] || 'كل الأقسام'; }
 function rcCourseOptions(showAll){
   const s = state.session;
@@ -9563,11 +9575,13 @@ function rcAfterExam(createdAt, examAt){
   const h = Math.round(m / 60); if(h < 48) return 'بعد ' + h + ' ساعة من الامتحان';
   return 'بعد ' + Math.round(h / 24) + ' يوم من الامتحان';
 }
-function rcErrMsg(e){
+function rcErrMsg(e, en){
   const c = e && e.code ? String(e.code) : '', m = String((e && e.message) || e || '');
-  if(c === '42P01' || c === 'PGRST205' || c === 'PGRST202' || c === '42883' || /bucket not found/i.test(m)) return 'الميزة غير مفعّلة بعد — شغّل ملف recall.sql من Supabase أولًا.';
-  if(c === '42501' || /permission denied|row-level security|not authorized/i.test(m)) return 'ما في صلاحية — تأكد من تشغيل recall.sql كاملًا.';
-  return 'صار خطأ غير متوقع، جرّب مرة ثانية.';
+  if(c === '42P01' || c === 'PGRST205' || c === 'PGRST202' || c === '42883' || /bucket not found/i.test(m))
+    return en ? 'This feature isn’t available yet. Please contact the admin.' : 'الميزة غير مفعّلة بعد — شغّل ملف recall.sql من Supabase أولًا.';
+  if(c === '42501' || /permission denied|row-level security|not authorized/i.test(m))
+    return en ? 'Permission denied. Please contact the admin.' : 'ما في صلاحية — تأكد من تشغيل recall.sql كاملًا.';
+  return en ? 'Something went wrong. Please try again.' : 'صار خطأ غير متوقع، جرّب مرة ثانية.';
 }
 function rcRowToItem(r){
   return { id:r.id, sessionId:r.session_id || null, courseId:r.course_id, section:r.section || '', phone:r.phone, name:r.student_name || '',
@@ -9599,10 +9613,10 @@ async function rcCopy(text, btn){
   if(btn){ const old = btn.textContent; btn.textContent = '✓ تم النسخ'; setTimeout(() => { btn.textContent = old; }, 1500); }
 }
 function rcImgsHtml(paths){
-  return paths.length ? `<div class="rc-imgs">${paths.map(p => `<a target="_blank" rel="noopener" href="#"><img data-rc-path="${hubAttr(p)}" alt="صورة مرفقة" loading="lazy"></a>`).join('')}</div>` : '';
+  return paths.length ? `<div class="rc-imgs">${paths.map(p => `<a target="_blank" rel="noopener" href="#"><img data-rc-path="${hubAttr(p)}" alt="Attached photo" loading="lazy"></a>`).join('')}</div>` : '';
 }
 function rcNotGate(msg){
-  return `<section class="section"><div class="container"><div class="empty-state"><h3>${msg}</h3><p><a href="/login" style="color:var(--teal); font-weight:800;">تسجيل الدخول</a></p></div></div></section>`;
+  return `<section class="section"><div class="container"><div class="empty-state" dir="ltr" lang="en"><h3>${msg}</h3><p><a href="/login" style="color:var(--teal); font-weight:800;">Log in</a></p></div></div></section>`;
 }
 
 /* ---------------- الأنماط ---------------- */
@@ -9610,14 +9624,14 @@ function injectRecallStyles(){
   if(document.getElementById('rcStyles')) return;
   const st = document.createElement('style'); st.id = 'rcStyles';
   st.textContent = `
-  .rc{ max-width:760px; margin:0 auto; }
+  .rc{ max-width:760px; margin:0 auto; text-align:left; }
   .rc *{ box-sizing:border-box; }
   /* ---- مقدمة ---- */
   .rc-hero{ position:relative; overflow:hidden; border-radius:26px; padding:38px 32px; color:#fff; display:grid; grid-template-columns:auto 1fr; gap:34px; align-items:center;
     background:linear-gradient(135deg, var(--teal,#1f7a8c), var(--navy,#0f4c5c)); box-shadow:0 16px 40px rgba(0,0,0,.18); }
   .rc-paper{ position:relative; width:158px; height:200px; background:#fff; border-radius:10px; padding:34px 20px 0; transform:rotate(-5deg); box-shadow:0 20px 32px rgba(0,0,0,.28); flex-shrink:0; }
   .rc-paper::before{ content:''; position:absolute; top:0; left:0; width:30px; height:30px; background:linear-gradient(225deg, transparent 50%, #cfe3e9 50%); border-radius:0 0 10px 0; }
-  .rc-paper i{ display:block; height:7px; border-radius:4px; background:#cde0e6; margin-bottom:17px; transform-origin:right center; transform:scaleX(0); animation:rcLine .55s cubic-bezier(.2,.8,.2,1) forwards; }
+  .rc-paper i{ display:block; height:7px; border-radius:4px; background:#cde0e6; margin-bottom:17px; transform-origin:left center; transform:scaleX(0); animation:rcLine .55s cubic-bezier(.2,.8,.2,1) forwards; }
   .rc-paper i:nth-child(1){ width:100%; animation-delay:.25s; } .rc-paper i:nth-child(2){ width:76%; animation-delay:.6s; }
   .rc-paper i:nth-child(3){ width:90%; animation-delay:.95s; } .rc-paper i:nth-child(4){ width:54%; animation-delay:1.3s; }
   .rc-paper b{ position:absolute; bottom:-14px; left:-18px; width:58px; height:58px; border-radius:50%; background:#f5b942; color:#5a3b00; font-size:21px; font-weight:900;
@@ -9628,8 +9642,8 @@ function injectRecallStyles(){
   .rc-steps li{ flex:1; position:relative; padding-top:36px; font-size:13px; line-height:1.6; }
   .rc-steps li b{ display:block; font-size:14px; }
   .rc-steps li span{ opacity:.82; }
-  .rc-steps li::before{ counter-increment:rcs; content:counter(rcs); position:absolute; top:0; right:0; width:26px; height:26px; border-radius:50%; background:#fff; color:var(--navy,#0f4c5c); font-weight:900; font-size:13px; display:flex; align-items:center; justify-content:center; }
-  .rc-steps li:not(:last-child)::after{ content:''; position:absolute; top:12px; right:34px; left:6px; height:2px; background:rgba(255,255,255,.35); }
+  .rc-steps li::before{ counter-increment:rcs; content:counter(rcs); position:absolute; top:0; left:0; width:26px; height:26px; border-radius:50%; background:#fff; color:var(--navy,#0f4c5c); font-weight:900; font-size:13px; display:flex; align-items:center; justify-content:center; }
+  .rc-steps li:not(:last-child)::after{ content:''; position:absolute; top:12px; left:34px; right:6px; height:2px; background:rgba(255,255,255,.35); }
   .rc-go{ background:#fff; color:var(--navy,#0f4c5c); font:inherit; font-weight:800; font-size:15px; border:0; border-radius:99px; padding:13px 32px; cursor:pointer; opacity:0; animation:rcFade .5s ease 1.9s forwards; }
   .rc-go:focus-visible{ outline:3px solid #f5b942; outline-offset:3px; }
   @keyframes rcLine{ to{ transform:scaleX(1); } }
@@ -9645,7 +9659,7 @@ function injectRecallStyles(){
   .rc-in{ width:100%; padding:12px 14px; border-radius:12px; border:1.5px solid var(--border,#d3e6eb); background:var(--card,#fff); color:var(--text); font:inherit; font-size:14.5px; }
   .rc-in:focus{ outline:2px solid var(--teal,#1f7a8c); outline-offset:1px; border-color:var(--teal,#1f7a8c); }
   textarea.rc-in{ min-height:140px; resize:vertical; line-height:1.9; }
-  .rc-cnt{ text-align:left; font-size:12px; color:var(--muted); margin-top:4px; direction:ltr; }
+  .rc-cnt{ text-align:right; font-size:12px; color:var(--muted); margin-top:4px; }
   .rc-lock{ padding:12px 14px; border-radius:12px; background:rgba(31,122,140,.10); color:var(--text); font-size:14.5px; }
   .rc-linkbtn{ display:block; margin-top:8px; padding:0; border:0; background:none; font:inherit; font-size:12.5px; font-weight:800; color:var(--teal,#1f7a8c); cursor:pointer; text-decoration:underline; }
   .rc-chips{ display:flex; gap:8px; flex-wrap:wrap; }
@@ -9657,7 +9671,7 @@ function injectRecallStyles(){
   .rc-thumbs{ display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
   .rc-th{ position:relative; width:88px; height:88px; border-radius:12px; overflow:hidden; border:1px solid var(--border,#d3e6eb); }
   .rc-th img{ width:100%; height:100%; object-fit:cover; display:block; }
-  .rc-th button{ position:absolute; top:4px; left:4px; width:24px; height:24px; border-radius:50%; border:0; background:rgba(0,0,0,.68); color:#fff; cursor:pointer; line-height:1; font-size:13px; }
+  .rc-th button{ position:absolute; top:4px; right:4px; width:24px; height:24px; border-radius:50%; border:0; background:rgba(0,0,0,.68); color:#fff; cursor:pointer; line-height:1; font-size:13px; }
   .rc-more{ margin-top:20px; border:1px solid var(--border,#d3e6eb); border-radius:12px; padding:0 14px 14px; }
   .rc-more summary{ cursor:pointer; padding:13px 0 0; font-weight:800; font-size:13.5px; color:var(--text); }
   .rc-msg{ min-height:20px; margin-top:14px; font-size:13.5px; font-weight:700; color:#c0392b; }
@@ -9711,7 +9725,7 @@ function injectRecallStyles(){
   @media (max-width:620px){
     .rc-hero{ grid-template-columns:1fr; justify-items:center; text-align:center; padding:30px 20px; gap:26px; }
     .rc-paper{ width:128px; height:164px; padding:28px 16px 0; } .rc-hero h1{ font-size:24px; }
-    .rc-steps{ text-align:right; width:100%; } .rc-steps li{ font-size:12px; }
+    .rc-steps{ text-align:left; width:100%; } .rc-steps li{ font-size:12px; }
     .rc-entry-ac{ flex-direction:row; align-items:center; width:100%; justify-content:space-between; }
   }
   @media (prefers-reduced-motion:reduce){
@@ -9745,11 +9759,11 @@ async function rcLoadSession(id){
   try{
     const { data, error } = await supabaseClient.from('recall_sessions').select('*').eq('id', id).maybeSingle();
     if(error) throw error;
-    if(!data) r.error = 'هذا الرابط غير صحيح أو انحذف.';
-    else if(!data.active) r.error = 'هذا الرابط متوقف حاليًا.';
-    else if(data.deadline_at && Date.now() > Number(data.deadline_at)) r.error = 'انتهى موعد استقبال الأسئلة لهذا الرابط.';
+    if(!data) r.error = 'This link is invalid or has been deleted.';
+    else if(!data.active) r.error = 'This link is currently paused.';
+    else if(data.deadline_at && Date.now() > Number(data.deadline_at)) r.error = 'Submissions for this link have closed.';
     else { r.session = data; r.courseId = data.course_id; if(data.section) r.section = data.section; }
-  }catch(e){ console.error('rcLoadSession failed', e); r.error = rcErrMsg(e); }
+  }catch(e){ console.error('rcLoadSession failed', e); r.error = rcErrMsg(e, true); }
   r.loading = false;
   if(rcRun === r && currentRoute().startsWith('recall/')) render();
 }
@@ -9759,67 +9773,66 @@ function rcIntroHtml(){
   <div class="rc-hero" id="rcIntro">
     <div class="rc-paper" aria-hidden="true"><i></i><i></i><i></i><i></i><b>+1</b></div>
     <div>
-      <h1>متذكر سؤال من الامتحان؟</h1>
-      <p>شاركنا اللي بتذكره، وعن كل سؤال بنعتمده بتنزل نقطة على حسابك.</p>
+      <h1>Remember a question from the exam?</h1>
+      <p>Share what you remember. Every question we approve adds a point to your account.</p>
       <ol class="rc-steps">
-        <li><b>اكتب أو صوّر</b><span>أي سؤال بتذكره</span></li>
-        <li><b>نراجعه</b><span>بنتأكد منه ونضيفه</span></li>
-        <li><b>تاخد نقطة</b><span>تنزل على حسابك</span></li>
+        <li><b>Write or snap</b><span>Any question you remember</span></li>
+        <li><b>We review it</b><span>We verify it and add it</span></li>
+        <li><b>Earn a point</b><span>It lands in your account</span></li>
       </ol>
-      <button class="rc-go" id="rcStart" type="button">يلا نبدأ</button>
+      <button class="rc-go" id="rcStart" type="button">Let’s start</button>
     </div>
   </div>`;
 }
 function rcFormHtml(r){
   const courses = rcCourseOptions(r.showAll), locked = !!r.session;
   if(!locked && r.courseId && !courses.some(c => c.id === r.courseId)) r.courseId = '';
-  const who = [state.session.major, state.session.university].filter(Boolean).join(' — ');
   const courseCtl = locked
-    ? `<div class="rc-lock"><b class="i18n-skip">${escapeHtml(rcCourseName(r.courseId))}</b></div>`
+    ? `<div class="rc-lock"><b class="i18n-skip">${escapeHtml(rcCourseName(r.courseId, true))}</b></div>`
     : (courses.length
-      ? `<select class="rc-in" id="rcCourse"><option value="">اختر المادة…</option>${courses.map(c => `<option value="${hubAttr(c.id)}"${c.id === r.courseId ? ' selected' : ''}>${escapeHtml(c.title)}${c.university && c.university !== 'عام' ? ' — ' + escapeHtml(c.university) : ''}</option>`).join('')}</select>`
-      : `<div class="rc-lock">ما لقينا مواد لتخصصك وجامعتك. اضغط «اعرض كل المواد» تحت.</div>`)
-      + `<button type="button" class="rc-linkbtn" id="rcAll">${r.showAll ? 'اعرض مواد تخصصي وجامعتي فقط' : 'مادتي مش موجودة؟ اعرض كل المواد'}</button>`;
+      ? `<select class="rc-in" id="rcCourse"><option value="">Choose a course…</option>${courses.map(c => `<option value="${hubAttr(c.id)}"${c.id === r.courseId ? ' selected' : ''}>${escapeHtml(c.title)}${c.university && c.university !== 'عام' ? ' — ' + escapeHtml(c.university) : ''}</option>`).join('')}</select>`
+      : `<div class="rc-lock">We couldn’t find courses for your major and university. Tap “Show all courses” below.</div>`)
+      + `<button type="button" class="rc-linkbtn" id="rcAll">${r.showAll ? 'Show only my major and university' : 'Can’t find your course? Show all courses'}</button>`;
   const secLocked = locked && r.session.section;
-  const chips = SECTIONS.map(s => `<button type="button" class="rc-chip${r.section === s ? ' on' : ''}" data-rc-sec="${s}"${secLocked && r.session.section !== s ? ' disabled' : ''}>${SECTION_LABELS[s]}</button>`).join('');
+  const chips = SECTIONS.map(s => `<button type="button" class="rc-chip${r.section === s ? ' on' : ''}" data-rc-sec="${s}"${secLocked && r.session.section !== s ? ' disabled' : ''}>${RC_SEC_EN[s]}</button>`).join('');
   return `
-  <div class="rc-top"><h2>📝 أضف سؤالًا من الامتحان</h2><a class="btn small" href="/student-space">→ مساحتي</a></div>
+  <div class="rc-top"><h2>📝 Add an exam question</h2><a class="btn small" href="/student-space">← My space</a></div>
   <form class="rc-card" id="rcForm" novalidate autocomplete="off">
-    <label class="rc-lab">المادة${!locked && !r.showAll && who ? ` <small class="i18n-skip">(${escapeHtml(who)})</small>` : ''}</label>${courseCtl}
-    <label class="rc-lab">الامتحان <small>(فيرست / ميد / فاينال)</small></label>
-    <div class="rc-chips" role="group" aria-label="القسم">${chips}</div>
-    <label class="rc-lab" for="rcText">السؤال <small>(اكتب اللي بتذكره، حتى لو مش كامل)</small></label>
-    <textarea class="rc-in" id="rcText" maxlength="1500" placeholder="مثال: سؤال عن أول إجراء عند توقف التنفس…">${escapeHtml(r.text)}</textarea>
+    <label class="rc-lab">Course${!locked && !r.showAll ? ' <small>(your major and university)</small>' : ''}</label>${courseCtl}
+    <label class="rc-lab">Exam <small>(First / Mid / Final)</small></label>
+    <div class="rc-chips" role="group" aria-label="Exam">${chips}</div>
+    <label class="rc-lab" for="rcText">Question <small>(write what you remember, even if it’s incomplete)</small></label>
+    <textarea class="rc-in" id="rcText" maxlength="1500" placeholder="e.g. A question about the first action when a patient stops breathing…">${escapeHtml(r.text)}</textarea>
     <div class="rc-cnt"><span id="rcCnt">${r.text.length}</span>/1500</div>
-    <label class="rc-lab">صور <small>(اختياري، حتى ${RC_MAX_IMG} صور)</small></label>
-    <label class="rc-add"><input type="file" id="rcFile" accept="image/*" multiple hidden>📷 إرفاق صورة</label>
-    ${r.files.length ? `<div class="rc-thumbs">${r.files.map((f, i) => `<div class="rc-th"><img src="${f.url}" alt="صورة ${i + 1}"><button type="button" data-rc-rm="${i}" aria-label="حذف الصورة">✕</button></div>`).join('')}</div>` : ''}
+    <label class="rc-lab">Photos <small>(optional, up to ${RC_MAX_IMG})</small></label>
+    <label class="rc-add"><input type="file" id="rcFile" accept="image/*" multiple hidden>📷 Attach photos</label>
+    ${r.files.length ? `<div class="rc-thumbs">${r.files.map((f, i) => `<div class="rc-th"><img src="${f.url}" alt="Photo ${i + 1}"><button type="button" data-rc-rm="${i}" aria-label="Remove photo">✕</button></div>`).join('')}</div>` : ''}
     <details class="rc-more" data-keep-open="rcMore"${r.options || r.myAnswer ? ' open' : ''}>
-      <summary>الخيارات وجوابك المتوقع (اختياري)</summary>
-      <label class="rc-lab" for="rcOptions">الخيارات اللي تذكرتها</label>
-      <textarea class="rc-in" id="rcOptions" maxlength="1500" style="min-height:90px;" placeholder="أ) …&#10;ب) …">${escapeHtml(r.options)}</textarea>
-      <label class="rc-lab" for="rcAnswer">الجواب اللي بتتوقعه</label>
+      <summary>Options and your expected answer (optional)</summary>
+      <label class="rc-lab" for="rcOptions">Options you remember</label>
+      <textarea class="rc-in" id="rcOptions" maxlength="1500" style="min-height:90px;" placeholder="A) …&#10;B) …">${escapeHtml(r.options)}</textarea>
+      <label class="rc-lab" for="rcAnswer">Your expected answer</label>
       <input class="rc-in" id="rcAnswer" maxlength="500" value="${hubAttr(r.myAnswer)}">
     </details>
     <div class="rc-msg" id="rcMsg" role="alert">${escapeHtml(r.msg)}</div>
-    <button class="btn teal solid rc-send" id="rcSend" type="submit">إرسال المساهمة</button>
+    <button class="btn teal solid rc-send" id="rcSend" type="submit">Submit contribution</button>
   </form>`;
 }
 function rcDoneHtml(){
   return `
   <div class="rc-card rc-done">
     <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" fill="none" stroke="#1f7a8c" stroke-width="3"/><path d="M14 27l8 8 16-17" fill="none" stroke="#1f7a8c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    <h2>وصلتنا مساهمتك 🙏</h2>
-    <p>رح نراجعها، وإذا تم اعتمادها بتنزل النقطة على حسابك وبيوصلك إشعار.</p>
-    <div class="rc-row"><button class="btn teal solid" id="rcAgain" type="button">➕ أضف سؤال ثاني</button><a class="btn" href="/my-recall">مساهماتي ونقاطي</a></div>
+    <h2>Thanks, we got your contribution 🙏</h2>
+    <p>We’ll review it. If it’s approved, the point lands in your account and you’ll get a notification.</p>
+    <div class="rc-row"><button class="btn teal solid" id="rcAgain" type="button">➕ Add another question</button><a class="btn" href="/my-recall">My contributions and points</a></div>
   </div>`;
 }
 function pageRecall(id){
-  if(!state.session || state.session.type !== 'student') return rcNotGate('سجّل الدخول كطالب أولًا');
+  if(!state.session || state.session.type !== 'student') return rcNotGate('Please log in as a student first');
   const r = rcEnsureRun(id);
-  const wrap = inner => `<section class="section"><div class="container"><div class="rc">${inner}</div></div></section>`;
-  if(r.error) return wrap(`<div class="empty-state"><h3>${escapeHtml(r.error)}</h3><a class="btn small" href="/student-space">→ مساحتي</a></div>`);
-  if(id && !r.session) return wrap(`<div style="text-align:center; padding:60px 0;"><span class="loading-dot"></span> جارِ التحميل...</div>`);
+  const wrap = inner => `<section class="section"><div class="container"><div class="rc" dir="ltr" lang="en">${inner}</div></div></section>`;
+  if(r.error) return wrap(`<div class="empty-state"><h3>${escapeHtml(r.error)}</h3><a class="btn small" href="/student-space">← My space</a></div>`);
+  if(id && !r.session) return wrap(`<div style="text-align:center; padding:60px 0;"><span class="loading-dot"></span> Loading…</div>`);
   return wrap(r.stage === 'intro' ? rcIntroHtml() : r.stage === 'done' ? rcDoneHtml() : rcFormHtml(r));
 }
 function bindRecallEvents(id){
@@ -9843,10 +9856,10 @@ function bindRecallEvents(id){
   $('rcFile').addEventListener('change', async e => {
     const list = Array.from(e.target.files || []); e.target.value = ''; r.msg = '';
     for(const f of list){
-      if(r.files.length >= RC_MAX_IMG){ r.msg = 'الحد الأقصى ' + RC_MAX_IMG + ' صور.'; break; }
+      if(r.files.length >= RC_MAX_IMG){ r.msg = 'Maximum ' + RC_MAX_IMG + ' photos.'; break; }
       if(!/^image\//.test(f.type)) continue;
       try{ const blob = await resizeImageToBlob(f, 1400); r.files.push({ blob, url: URL.createObjectURL(blob) }); }
-      catch(err){ r.msg = 'تعذّر قراءة إحدى الصور.'; }
+      catch(err){ r.msg = 'Couldn’t read one of the photos.'; }
     }
     render();
   });
@@ -9858,11 +9871,11 @@ function bindRecallEvents(id){
 async function rcSubmit(){
   const r = rcRun; if(!r || r.sending) return;
   const say = m => { r.msg = m; const el = document.getElementById('rcMsg'); if(el) el.textContent = m; };
-  if(!r.courseId){ say('اختر المادة.'); return; }
-  if(!r.section){ say('اختر الامتحان (فيرست / ميد / فاينال).'); return; }
-  if(!r.text.trim() && !r.files.length){ say('اكتب السؤال أو أرفق صورة.'); return; }
+  if(!r.courseId){ say('Choose a course.'); return; }
+  if(!r.section){ say('Choose the exam (First / Mid / Final).'); return; }
+  if(!r.text.trim() && !r.files.length){ say('Write the question or attach a photo.'); return; }
   say(''); r.sending = true;
-  const btn = document.getElementById('rcSend'); if(btn){ btn.disabled = true; btn.textContent = 'جارِ الإرسال...'; }
+  const btn = document.getElementById('rcSend'); if(btn){ btn.disabled = true; btn.textContent = 'Sending…'; }
   try{
     const paths = [];
     for(const f of r.files){
@@ -9875,14 +9888,14 @@ async function rcSubmit(){
       p_session_id: r.id || '', p_course_id: r.courseId, p_section: r.section, p_body: r.text.trim(),
       p_options: r.options.trim(), p_my_answer: r.myAnswer.trim(), p_images: paths, p_source: r.id ? 'link' : 'space' });
     if(error) throw error;
-    if(!data || !data.ok) throw { userMsg: (data && data.msg) || 'تعذّر الإرسال.' };
+    if(!data || !data.ok) throw { userMsg: (data && data.msg) || 'Couldn’t send. Please try again.' };
     r.files.forEach(f => { try{ URL.revokeObjectURL(f.url); }catch(e){} });
     r.files = []; r.text = ''; r.options = ''; r.myAnswer = ''; r.msg = ''; rcSaveDraft();
     rcMine.loaded = false; r.sending = false; r.stage = 'done'; render();
   }catch(e){
     console.error('rcSubmit failed', e);
-    r.sending = false; say(e.userMsg || rcErrMsg(e));
-    if(btn){ btn.disabled = false; btn.textContent = 'إرسال المساهمة'; }
+    r.sending = false; say(e.userMsg || rcErrMsg(e, true));
+    if(btn){ btn.disabled = false; btn.textContent = 'Submit contribution'; }
   }
 }
 
@@ -9899,27 +9912,27 @@ async function rcLoadMine(force){
     rcMine.items = (a.data || []).map(rcRowToItem);
     rcMine.balance = (b.data || []).reduce((s, x) => s + Number(x.delta || 0), 0);
     rcMine.loaded = true;
-  }catch(e){ console.error('rcLoadMine failed', e); rcMine.error = rcErrMsg(e); }
+  }catch(e){ console.error('rcLoadMine failed', e); rcMine.error = rcErrMsg(e, true); }
   rcMine.loading = false;
   if(currentRoute() === 'my-recall') render();
 }
 function pageMyRecall(){
-  if(!state.session || state.session.type !== 'student') return rcNotGate('سجّل الدخول كطالب أولًا');
-  const wrap = inner => `<section class="section"><div class="container"><div class="rc">${inner}</div></div></section>`;
-  const head = `<div class="rc-top"><h2>📝 مساهماتي</h2><div style="display:flex; gap:8px;"><a class="btn small teal solid" href="/recall">➕ أضف سؤال</a><a class="btn small" href="/student-space">→ مساحتي</a></div></div>`;
-  if(rcMine.error) return wrap(`${head}<div class="empty-state"><p>${escapeHtml(rcMine.error)}</p><button class="btn small" id="rcMineRetry">🔄 إعادة المحاولة</button></div>`);
-  if(!rcMine.loaded) return wrap(`${head}<div style="text-align:center; padding:50px 0;"><span class="loading-dot"></span> جارِ التحميل...</div>`);
+  if(!state.session || state.session.type !== 'student') return rcNotGate('Please log in as a student first');
+  const wrap = inner => `<section class="section"><div class="container"><div class="rc" dir="ltr" lang="en">${inner}</div></div></section>`;
+  const head = `<div class="rc-top"><h2>📝 My contributions</h2><div style="display:flex; gap:8px; flex-wrap:wrap;"><a class="btn small teal solid" href="/recall">➕ Add a question</a><a class="btn small" href="/student-space">← My space</a></div></div>`;
+  if(rcMine.error) return wrap(`${head}<div class="empty-state"><p>${escapeHtml(rcMine.error)}</p><button class="btn small" id="rcMineRetry">🔄 Retry</button></div>`);
+  if(!rcMine.loaded) return wrap(`${head}<div style="text-align:center; padding:50px 0;"><span class="loading-dot"></span> Loading…</div>`);
   const items = rcMine.items;
   return wrap(`${head}
-    <div class="rc-bal"><b>${rcMine.balance}</b><span>نقطة في رصيدك<br>${items.filter(i => i.status === 'approved').length} مساهمة معتمدة من ${items.length}</span></div>
+    <div class="rc-bal"><b>${rcMine.balance}</b><span>${rcMine.balance === 1 ? 'point' : 'points'} in your balance<br>${items.filter(i => i.status === 'approved').length} approved out of ${items.length}</span></div>
     ${items.length ? items.map(it => `
     <div class="rc-item">
-      <div class="rc-item-h"><b class="i18n-skip">${escapeHtml(rcCourseName(it.courseId))} — ${escapeHtml(rcSecLabel(it.section))}</b><span class="rc-st ${it.status}">${RC_STATUS[it.status] || it.status}${it.status === 'approved' && it.points ? ' · +' + it.points : ''}</span></div>
-      <div class="rc-meta">${examFmtDate(it.createdAt)} (${rcAgo(it.createdAt)})</div>
+      <div class="rc-item-h"><b class="i18n-skip">${escapeHtml(rcCourseName(it.courseId, true))} — ${rcSecEn(it.section)}</b><span class="rc-st ${it.status}">${RC_STATUS_EN[it.status] || it.status}${it.status === 'approved' && it.points ? ' · +' + it.points : ''}</span></div>
+      <div class="rc-meta">${rcFmtEn(it.createdAt)} (${rcAgoEn(it.createdAt)})</div>
       ${it.text ? `<div class="rc-txt i18n-skip">${escapeHtml(it.text)}</div>` : ''}
       ${rcImgsHtml(it.images)}
-      ${it.status === 'rejected' && it.reason ? `<div class="rc-why">سبب الرفض: ${escapeHtml(it.reason)}</div>` : ''}
-    </div>`).join('') : `<div class="empty-state" style="padding:30px;"><p>ما ارسلت أي مساهمة بعد. أول سؤال بتضيفه بيبدأ رصيدك 🎯</p></div>`}`);
+      ${it.status === 'rejected' && it.reason ? `<div class="rc-why i18n-skip">Reason: ${escapeHtml(it.reason)}</div>` : ''}
+    </div>`).join('') : `<div class="empty-state" style="padding:30px;"><p>You haven’t sent any contributions yet. Your first question starts your balance 🎯</p></div>`}`);
 }
 function bindMyRecallEvents(){
   if(!state.session || state.session.type !== 'student') return;
