@@ -2221,6 +2221,7 @@ function renderNavState(){
         <a href="/admin-highyield" class="btn small" style="border-color:#fff;color:#fff;">🔥 High Yield</a>
         <a href="/admin-hubs" class="btn small" style="border-color:#fff;color:#fff;">📁 المجلدات</a>
         <a href="/admin-feedback" class="btn small" style="border-color:#fff;color:#fff;">💬 الفيدباك</a>
+        <a href="/admin-recall" class="btn small" style="border-color:#fff;color:#fff;">📝 متذكر سؤال</a>
         <a href="/admin-squad" class="btn small" style="border-color:#fff;color:#fff;">⚔️ Squad Challenge</a>
         <a href="/store" class="btn small" style="border-color:#fff;color:#fff;">🛍️ المتجر</a>
         <button class="btn small" style="border-color:#fff;color:#fff;" id="bannerDesignBtn">🎨 تصميم الموقع${getHomeTheme() ? ' · ' + getHomeTheme().emoji + ' ' + getHomeTheme().name : ''}</button>
@@ -3017,6 +3018,11 @@ function pageStudentSpace(){
         </div>
         <span style="background:#fff; color:var(--navy); font-weight:800; font-size:13.5px; padding:9px 18px; border-radius:99px; flex-shrink:0;">عرض إحصائياتي ←</span>
       </a>
+      <div class="rc-entry">
+        <div class="rc-entry-ic" aria-hidden="true">📝</div>
+        <div class="rc-entry-tx"><b>متذكر سؤال من الامتحان؟</b><p>شاركنا اللي بتذكره، وعن كل سؤال بنعتمده بتنزل نقطة على حسابك.</p></div>
+        <div class="rc-entry-ac"><a class="rc-entry-btn" href="/recall">شارك سؤال</a><a class="rc-entry-link" href="/my-recall">مساهماتي ونقاطي</a></div>
+      </div>
       <div class="option-cards" style="margin-top:6px;">
         <a href="/my-courses" class="option-card" style="text-decoration:none; display:block;">
           <div style="font-size:30px; margin-bottom:10px;">📘</div>
@@ -9388,6 +9394,7 @@ function setPageMeta({ title, description, noindex } = {}){
    ثم يستدعي setPageMeta(). صفحات لوحة التحكم والحساب الشخصي تتعلّم
    noindex عشان ما تنفهرس بمحركات البحث. */
 function updateSeoMeta(route){
+  if(route === 'recall' || route.startsWith('recall/') || route === 'my-recall' || route === 'admin-recall'){ setPageMeta({ title: 'متذكر سؤال', noindex: true }); return; }
   if(route.startsWith('hy/')){ setPageMeta({ title: 'High Yield', noindex: true }); return; }
   if(route.startsWith('feedback/')){ setPageMeta({ title: 'Feedback', noindex: true }); return; }
   if(route.startsWith('folder/')){ setPageMeta({ title: (hubRun && ((hubRun.data && hubRun.data.title) || (hubRun.pub && hubRun.pub.title))) || 'مجلد المادة', noindex: true }); return; }
@@ -9514,6 +9521,557 @@ function updateSeoMeta(route){
   }
 }
 
+/* =========================================================================
+   متذكر سؤال (Recall) — مساهمات الطلاب بأسئلة الامتحان + نقاط
+   - الطالب: /recall (من مساحته) أو /recall/<id> (رابط من المشرف): مقدمة ثم نموذج.
+   - الطالب: /my-recall لمتابعة مساهماته ورصيد نقاطه.
+   - المشرف: /admin-recall لإنشاء الروابط ومراجعة المساهمات (اعتماد + نقاط / رفض).
+   - الجداول والصلاحيات: ملف recall.sql (شغّله مرة واحدة من Supabase SQL Editor).
+   ========================================================================= */
+const RC_BUCKET = 'recall', RC_MAX_IMG = 4, RC_INTRO_KEY = 'medora_rc_intro', RC_DRAFT_KEY = 'medora_rc_draft_';
+const RC_STATUS = { pending:'قيد المراجعة', approved:'معتمد', rejected:'مرفوض' };
+const RC_EMPTY_FORM = { title:'', courseId:'', section:'', examAt:'', deadlineAt:'' };
+let rcRun = null;
+let rcMine = { loaded:false, loading:false, error:'', items:[], balance:0 };
+let rcAdmin = { loaded:false, loading:false, error:'', sessions:[], items:[], status:'pending', courseId:'', busy:'', form:{ ...RC_EMPTY_FORM } };
+let rcSigned = {}, rcSignedAt = 0;
+
+/* ---------------- أدوات مساعدة ---------------- */
+function rcLink(id){ return location.origin + '/recall/' + id; }
+function rcIdFromRoute(route){ return route && route.startsWith('recall/') ? decodeURIComponent(route.slice(7).split('/')[0].split('?')[0]) : null; }
+function rcCourseName(id){ const c = state.courses.find(x => x.id === id); return c ? c.title : '(مادة محذوفة)'; }
+function rcSecLabel(s){ return SECTION_LABELS[s] || 'كل الأقسام'; }
+function rcMyCourses(){
+  const ids = new Set(state.enrollments.filter(e => e.phone === state.session.phone).map(e => e.courseId));
+  return state.courses.filter(c => ids.has(c.id));
+}
+function rcAgo(ms){
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if(s < 60) return 'قبل لحظات';
+  const m = Math.round(s / 60); if(m < 60) return 'قبل ' + m + ' دقيقة';
+  const h = Math.round(m / 60); if(h < 48) return 'قبل ' + h + ' ساعة';
+  return 'قبل ' + Math.round(h / 24) + ' يوم';
+}
+function rcAfterExam(createdAt, examAt){
+  const d = createdAt - examAt;
+  if(d < 0) return 'قبل موعد الامتحان';
+  const m = Math.round(d / 60000);
+  if(m < 60) return 'بعد ' + Math.max(1, m) + ' دقيقة من الامتحان';
+  const h = Math.round(m / 60); if(h < 48) return 'بعد ' + h + ' ساعة من الامتحان';
+  return 'بعد ' + Math.round(h / 24) + ' يوم من الامتحان';
+}
+function rcErrMsg(e){
+  const c = e && e.code ? String(e.code) : '', m = String((e && e.message) || e || '');
+  if(c === '42P01' || c === 'PGRST205' || c === 'PGRST202' || c === '42883' || /bucket not found/i.test(m)) return 'الميزة غير مفعّلة بعد — شغّل ملف recall.sql من Supabase أولًا.';
+  if(c === '42501' || /permission denied|row-level security|not authorized/i.test(m)) return 'ما في صلاحية — تأكد من تشغيل recall.sql كاملًا.';
+  return 'صار خطأ غير متوقع، جرّب مرة ثانية.';
+}
+function rcRowToItem(r){
+  return { id:r.id, sessionId:r.session_id || null, courseId:r.course_id, section:r.section || '', phone:r.phone, name:r.student_name || '',
+    text:r.body || '', options:r.options || '', myAnswer:r.my_answer || '', images:Array.isArray(r.images) ? r.images : [],
+    source:r.source, status:r.status, points:Number(r.points || 0), reason:r.reject_reason || '',
+    createdAt:Number(r.created_at), reviewedAt:r.reviewed_at ? Number(r.reviewed_at) : null };
+}
+function rcRowToSession(r){
+  return { id:r.id, title:r.title || '', courseId:r.course_id, section:r.section || '', examAt:r.exam_at ? Number(r.exam_at) : null,
+    deadlineAt:r.deadline_at ? Number(r.deadline_at) : null, active:!!r.active, createdAt:Number(r.created_at) };
+}
+/* الصور خاصة (bucket غير عام): نحوّل المسارات لروابط موقّعة مؤقتة بعد كل رسم للصفحة */
+async function rcFillImages(){
+  const imgs = Array.from(document.querySelectorAll('img[data-rc-path]'));
+  if(!imgs.length || !supabaseClient) return;
+  if(Date.now() - rcSignedAt > 50 * 60 * 1000){ rcSigned = {}; rcSignedAt = Date.now(); }
+  const need = [...new Set(imgs.map(i => i.dataset.rcPath).filter(p => !rcSigned[p]))];
+  if(need.length){
+    try{
+      const { data } = await supabaseClient.storage.from(RC_BUCKET).createSignedUrls(need, 3600);
+      (data || []).forEach(d => { if(d && d.signedUrl) rcSigned[d.path] = d.signedUrl; });
+    }catch(e){ console.error('rcFillImages failed', e); }
+  }
+  imgs.forEach(i => { const u = rcSigned[i.dataset.rcPath]; if(u){ i.src = u; const a = i.closest('a'); if(a) a.href = u; } });
+}
+async function rcCopy(text, btn){
+  try{ await navigator.clipboard.writeText(text); }
+  catch(e){ const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try{ document.execCommand('copy'); }catch(_){} t.remove(); }
+  if(btn){ const old = btn.textContent; btn.textContent = '✓ تم النسخ'; setTimeout(() => { btn.textContent = old; }, 1500); }
+}
+function rcImgsHtml(paths){
+  return paths.length ? `<div class="rc-imgs">${paths.map(p => `<a target="_blank" rel="noopener" href="#"><img data-rc-path="${hubAttr(p)}" alt="صورة مرفقة" loading="lazy"></a>`).join('')}</div>` : '';
+}
+function rcNotGate(msg){
+  return `<section class="section"><div class="container"><div class="empty-state"><h3>${msg}</h3><p><a href="/login" style="color:var(--teal); font-weight:800;">تسجيل الدخول</a></p></div></div></section>`;
+}
+
+/* ---------------- الأنماط ---------------- */
+function injectRecallStyles(){
+  if(document.getElementById('rcStyles')) return;
+  const st = document.createElement('style'); st.id = 'rcStyles';
+  st.textContent = `
+  .rc{ max-width:760px; margin:0 auto; }
+  .rc *{ box-sizing:border-box; }
+  /* ---- مقدمة ---- */
+  .rc-hero{ position:relative; overflow:hidden; border-radius:26px; padding:38px 32px; color:#fff; display:grid; grid-template-columns:auto 1fr; gap:34px; align-items:center;
+    background:linear-gradient(135deg, var(--teal,#1f7a8c), var(--navy,#0f4c5c)); box-shadow:0 16px 40px rgba(0,0,0,.18); }
+  .rc-paper{ position:relative; width:158px; height:200px; background:#fff; border-radius:10px; padding:34px 20px 0; transform:rotate(-5deg); box-shadow:0 20px 32px rgba(0,0,0,.28); flex-shrink:0; }
+  .rc-paper::before{ content:''; position:absolute; top:0; left:0; width:30px; height:30px; background:linear-gradient(225deg, transparent 50%, #cfe3e9 50%); border-radius:0 0 10px 0; }
+  .rc-paper i{ display:block; height:7px; border-radius:4px; background:#cde0e6; margin-bottom:17px; transform-origin:right center; transform:scaleX(0); animation:rcLine .55s cubic-bezier(.2,.8,.2,1) forwards; }
+  .rc-paper i:nth-child(1){ width:100%; animation-delay:.25s; } .rc-paper i:nth-child(2){ width:76%; animation-delay:.6s; }
+  .rc-paper i:nth-child(3){ width:90%; animation-delay:.95s; } .rc-paper i:nth-child(4){ width:54%; animation-delay:1.3s; }
+  .rc-paper b{ position:absolute; bottom:-14px; left:-18px; width:58px; height:58px; border-radius:50%; background:#f5b942; color:#5a3b00; font-size:21px; font-weight:900;
+    display:flex; align-items:center; justify-content:center; box-shadow:0 10px 20px rgba(0,0,0,.28); transform:scale(0); animation:rcPop .5s cubic-bezier(.3,1.6,.5,1) 1.75s forwards; }
+  .rc-hero h1{ color:#fff; font-size:30px; line-height:1.4; margin:0 0 8px; }
+  .rc-hero p{ margin:0; opacity:.92; font-size:15px; line-height:1.9; }
+  .rc-steps{ list-style:none; display:flex; margin:22px 0 26px; padding:0; counter-reset:rcs; }
+  .rc-steps li{ flex:1; position:relative; padding-top:36px; font-size:13px; line-height:1.6; }
+  .rc-steps li b{ display:block; font-size:14px; }
+  .rc-steps li span{ opacity:.82; }
+  .rc-steps li::before{ counter-increment:rcs; content:counter(rcs); position:absolute; top:0; right:0; width:26px; height:26px; border-radius:50%; background:#fff; color:var(--navy,#0f4c5c); font-weight:900; font-size:13px; display:flex; align-items:center; justify-content:center; }
+  .rc-steps li:not(:last-child)::after{ content:''; position:absolute; top:12px; right:34px; left:6px; height:2px; background:rgba(255,255,255,.35); }
+  .rc-go{ background:#fff; color:var(--navy,#0f4c5c); font:inherit; font-weight:800; font-size:15px; border:0; border-radius:99px; padding:13px 32px; cursor:pointer; opacity:0; animation:rcFade .5s ease 1.9s forwards; }
+  .rc-go:focus-visible{ outline:3px solid #f5b942; outline-offset:3px; }
+  @keyframes rcLine{ to{ transform:scaleX(1); } }
+  @keyframes rcPop{ to{ transform:scale(1) rotate(8deg); } }
+  @keyframes rcFade{ to{ opacity:1; } }
+  /* ---- النموذج ---- */
+  .rc-top{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+  .rc-top h2{ margin:0; font-size:20px; }
+  .rc-card{ background:var(--card,#fff); border:1px solid var(--border,#d3e6eb); border-radius:20px; padding:22px 22px 24px; box-shadow:0 8px 24px rgba(0,0,0,.06); }
+  .rc-lab{ display:block; font-weight:800; font-size:13.5px; margin:20px 0 8px; color:var(--text); }
+  .rc-lab:first-child{ margin-top:0; }
+  .rc-lab small{ font-weight:600; color:var(--muted); }
+  .rc-in{ width:100%; padding:12px 14px; border-radius:12px; border:1.5px solid var(--border,#d3e6eb); background:var(--card,#fff); color:var(--text); font:inherit; font-size:14.5px; }
+  .rc-in:focus{ outline:2px solid var(--teal,#1f7a8c); outline-offset:1px; border-color:var(--teal,#1f7a8c); }
+  textarea.rc-in{ min-height:140px; resize:vertical; line-height:1.9; }
+  .rc-cnt{ text-align:left; font-size:12px; color:var(--muted); margin-top:4px; direction:ltr; }
+  .rc-lock{ padding:12px 14px; border-radius:12px; background:rgba(31,122,140,.10); color:var(--text); font-size:14.5px; }
+  .rc-chips{ display:flex; gap:8px; flex-wrap:wrap; }
+  .rc-chip{ padding:9px 20px; border-radius:99px; border:1.5px solid var(--border,#d3e6eb); background:var(--card,#fff); color:var(--text); font:inherit; font-weight:800; font-size:13.5px; cursor:pointer; }
+  .rc-chip.on{ background:var(--teal,#1f7a8c); border-color:var(--teal,#1f7a8c); color:#fff; }
+  .rc-chip:disabled{ opacity:.4; cursor:not-allowed; }
+  .rc-add{ display:inline-flex; align-items:center; gap:8px; padding:10px 16px; border-radius:12px; border:1.5px dashed var(--teal,#1f7a8c); color:var(--teal,#1f7a8c); font-weight:800; font-size:13.5px; cursor:pointer; }
+  .rc-add:focus-within{ outline:2px solid var(--teal,#1f7a8c); outline-offset:2px; }
+  .rc-thumbs{ display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+  .rc-th{ position:relative; width:88px; height:88px; border-radius:12px; overflow:hidden; border:1px solid var(--border,#d3e6eb); }
+  .rc-th img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .rc-th button{ position:absolute; top:4px; left:4px; width:24px; height:24px; border-radius:50%; border:0; background:rgba(0,0,0,.68); color:#fff; cursor:pointer; line-height:1; font-size:13px; }
+  .rc-more{ margin-top:20px; border:1px solid var(--border,#d3e6eb); border-radius:12px; padding:0 14px 14px; }
+  .rc-more summary{ cursor:pointer; padding:13px 0 0; font-weight:800; font-size:13.5px; color:var(--text); }
+  .rc-msg{ min-height:20px; margin-top:14px; font-size:13.5px; font-weight:700; color:#c0392b; }
+  .rc-send{ width:100%; margin-top:8px; padding:14px; font-size:15.5px; }
+  .rc-done{ text-align:center; padding:34px 22px 28px; }
+  .rc-done svg{ width:76px; height:76px; }
+  .rc-done circle, .rc-done path{ stroke-dasharray:160; stroke-dashoffset:160; animation:rcDraw .7s ease forwards; }
+  .rc-done path{ animation-delay:.35s; }
+  @keyframes rcDraw{ to{ stroke-dashoffset:0; } }
+  .rc-done h2{ margin:14px 0 6px; font-size:22px; }
+  .rc-done p{ color:var(--muted); line-height:1.9; margin:0 0 18px; }
+  .rc-done .rc-row{ display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+  /* ---- مساحة الطالب ---- */
+  .rc-entry{ display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin:0 0 18px; padding:20px 22px; border-radius:20px; background:var(--card,#fff); border:1.5px solid var(--teal,#1f7a8c); }
+  .rc-entry-ic{ font-size:38px; line-height:1; flex-shrink:0; }
+  .rc-entry-tx{ flex:1; min-width:200px; }
+  .rc-entry-tx b{ font-size:18px; color:var(--text); }
+  .rc-entry-tx p{ margin:5px 0 0; font-size:13.5px; line-height:1.8; color:var(--muted); }
+  .rc-entry-ac{ display:flex; flex-direction:column; align-items:stretch; gap:8px; flex-shrink:0; text-align:center; }
+  .rc-entry-btn{ background:var(--teal,#1f7a8c); color:#fff; font-weight:800; font-size:14px; padding:10px 22px; border-radius:99px; text-decoration:none; }
+  .rc-entry-link{ font-size:12.5px; font-weight:800; color:var(--teal,#1f7a8c); text-decoration:none; }
+  /* ---- مساهماتي ---- */
+  .rc-bal{ display:flex; align-items:center; gap:18px; padding:22px 24px; border-radius:20px; color:#fff; margin-bottom:16px; background:linear-gradient(135deg, var(--teal,#1f7a8c), var(--navy,#0f4c5c)); }
+  .rc-bal b{ font-size:46px; line-height:1; }
+  .rc-bal span{ opacity:.9; font-size:14px; line-height:1.7; }
+  .rc-item{ background:var(--card,#fff); border:1px solid var(--border,#d3e6eb); border-radius:16px; padding:16px 18px; margin-bottom:12px; }
+  .rc-item-h{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
+  .rc-item-h b{ font-size:14.5px; }
+  .rc-meta{ font-size:12.5px; color:var(--muted); line-height:1.8; }
+  .rc-txt{ white-space:pre-wrap; line-height:1.9; font-size:14.5px; margin:8px 0; word-break:break-word; }
+  .rc-st{ display:inline-block; padding:3px 12px; border-radius:99px; font-size:12px; font-weight:800; white-space:nowrap; }
+  .rc-st.pending{ background:#fff1cf; color:#8a5a00; } .rc-st.approved{ background:#dcf5e6; color:#15703a; } .rc-st.rejected{ background:#fde3e3; color:#a12626; }
+  body.dark .rc-st.pending{ background:rgba(245,185,66,.18); color:#f5c76a; } body.dark .rc-st.approved{ background:rgba(60,190,120,.18); color:#7ee0a8; } body.dark .rc-st.rejected{ background:rgba(230,90,90,.18); color:#f19a9a; }
+  .rc-imgs{ display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; }
+  .rc-imgs a{ display:block; width:92px; height:92px; border-radius:10px; overflow:hidden; border:1px solid var(--border,#d3e6eb); background:rgba(127,127,127,.1); }
+  .rc-imgs img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .rc-why{ margin-top:8px; padding:9px 12px; border-radius:10px; background:rgba(192,57,43,.08); font-size:13px; line-height:1.8; }
+  /* ---- المشرف ---- */
+  .rca-sess{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:12px 0; border-top:1px solid var(--border,#d3e6eb); }
+  .rca-sess:first-of-type{ border-top:0; }
+  .rca-sess .info{ flex:1 1 220px; min-width:0; } .rca-sess .info b{ display:block; font-size:14.5px; } .rca-sess .info small{ color:var(--muted); line-height:1.8; }
+  .rca-sess input{ flex:1 1 200px; min-width:0; direction:ltr; font-size:12.5px; }
+  .rca-grid{ display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; }
+  .rca-time{ font-size:13px; font-weight:700; margin:2px 0 6px; }
+  .rca-time span{ color:var(--muted); font-weight:600; }
+  .rca-time b{ color:var(--teal,#1f7a8c); }
+  .rca-act{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:12px; padding-top:12px; border-top:1px dashed var(--border,#d3e6eb); }
+  .rca-act label{ font-size:13px; font-weight:800; display:flex; align-items:center; gap:6px; }
+  .rca-act input[type=number]{ width:64px; padding:8px; border-radius:10px; border:1.5px solid var(--border,#d3e6eb); background:var(--card,#fff); color:var(--text); font:inherit; text-align:center; }
+  .rca-act input[type=text]{ flex:1 1 150px; min-width:0; padding:8px 12px; border-radius:10px; border:1.5px solid var(--border,#d3e6eb); background:var(--card,#fff); color:var(--text); font:inherit; font-size:13px; }
+  @media (max-width:620px){
+    .rc-hero{ grid-template-columns:1fr; justify-items:center; text-align:center; padding:30px 20px; gap:26px; }
+    .rc-paper{ width:128px; height:164px; padding:28px 16px 0; } .rc-hero h1{ font-size:24px; }
+    .rc-steps{ text-align:right; width:100%; } .rc-steps li{ font-size:12px; }
+    .rc-entry-ac{ flex-direction:row; align-items:center; width:100%; justify-content:space-between; }
+  }
+  @media (prefers-reduced-motion:reduce){
+    .rc-paper i{ animation:none; transform:none; } .rc-paper b{ animation:none; transform:rotate(8deg); } .rc-go{ animation:none; opacity:1; }
+    .rc-done circle, .rc-done path{ animation:none; stroke-dashoffset:0; }
+  }`;
+  document.head.appendChild(st);
+}
+injectRecallStyles();
+
+/* ============================ الطالب: النموذج ============================ */
+function rcEnsureRun(id){
+  const key = id || null;
+  if(!rcRun || rcRun.id !== key){
+    if(rcRun) rcRun.files.forEach(f => { try{ URL.revokeObjectURL(f.url); }catch(e){} });
+    let seen = false; try{ seen = sessionStorage.getItem(RC_INTRO_KEY) === '1'; }catch(e){}
+    let d = {}; try{ d = JSON.parse(localStorage.getItem(RC_DRAFT_KEY + state.session.phone) || '{}') || {}; }catch(e){}
+    rcRun = { id:key, session:null, loading:false, error:'', stage: seen ? 'form' : 'intro',
+      courseId:d.courseId || '', section:d.section || '', text:d.text || '', options:d.options || '', myAnswer:d.myAnswer || '',
+      files:[], sending:false, msg:'' };
+  }
+  return rcRun;
+}
+function rcSaveDraft(){
+  const r = rcRun; if(!r || !state.session) return;
+  try{ localStorage.setItem(RC_DRAFT_KEY + state.session.phone, JSON.stringify({ courseId:r.courseId, section:r.section, text:r.text, options:r.options, myAnswer:r.myAnswer })); }catch(e){}
+}
+async function rcLoadSession(id){
+  const r = rcRun; if(!r || r.id !== id || r.loading || r.session || r.error || !supabaseClient) return;
+  r.loading = true;
+  try{
+    const { data, error } = await supabaseClient.from('recall_sessions').select('*').eq('id', id).maybeSingle();
+    if(error) throw error;
+    if(!data) r.error = 'هذا الرابط غير صحيح أو انحذف.';
+    else if(!data.active) r.error = 'هذا الرابط متوقف حاليًا.';
+    else if(data.deadline_at && Date.now() > Number(data.deadline_at)) r.error = 'انتهى موعد استقبال الأسئلة لهذا الرابط.';
+    else if(!rcMyCourses().some(c => c.id === data.course_id)) r.error = 'هذه المادة غير مفعّلة على حسابك.';
+    else { r.session = data; r.courseId = data.course_id; if(data.section) r.section = data.section; }
+  }catch(e){ console.error('rcLoadSession failed', e); r.error = rcErrMsg(e); }
+  r.loading = false;
+  if(rcRun === r && currentRoute().startsWith('recall/')) render();
+}
+
+function rcIntroHtml(){
+  return `
+  <div class="rc-hero" id="rcIntro">
+    <div class="rc-paper" aria-hidden="true"><i></i><i></i><i></i><i></i><b>+1</b></div>
+    <div>
+      <h1>متذكر سؤال من الامتحان؟</h1>
+      <p>شاركنا اللي بتذكره، وعن كل سؤال بنعتمده بتنزل نقطة على حسابك.</p>
+      <ol class="rc-steps">
+        <li><b>اكتب أو صوّر</b><span>أي سؤال بتذكره</span></li>
+        <li><b>نراجعه</b><span>بنتأكد منه ونضيفه</span></li>
+        <li><b>تاخد نقطة</b><span>تنزل على حسابك</span></li>
+      </ol>
+      <button class="rc-go" id="rcStart" type="button">يلا نبدأ</button>
+    </div>
+  </div>`;
+}
+function rcFormHtml(r){
+  const courses = rcMyCourses(), locked = !!r.session;
+  const courseCtl = locked
+    ? `<div class="rc-lock"><b class="i18n-skip">${escapeHtml(rcCourseName(r.courseId))}</b></div>`
+    : (courses.length
+      ? `<select class="rc-in" id="rcCourse"><option value="">اختر المادة…</option>${courses.map(c => `<option value="${hubAttr(c.id)}"${c.id === r.courseId ? ' selected' : ''}>${escapeHtml(c.title)}${c.university && c.university !== 'عام' ? ' — ' + escapeHtml(c.university) : ''}</option>`).join('')}</select>`
+      : `<div class="rc-lock">ما عندك مواد مفعّلة حاليًا. فعّل مادة أولًا ثم ارجع.</div>`);
+  const secLocked = locked && r.session.section;
+  const chips = SECTIONS.map(s => `<button type="button" class="rc-chip${r.section === s ? ' on' : ''}" data-rc-sec="${s}"${secLocked && r.session.section !== s ? ' disabled' : ''}>${SECTION_LABELS[s]}</button>`).join('');
+  return `
+  <div class="rc-top"><h2>📝 أضف سؤالًا من الامتحان</h2><a class="btn small" href="/student-space">→ مساحتي</a></div>
+  <form class="rc-card" id="rcForm" novalidate autocomplete="off">
+    <label class="rc-lab">المادة</label>${courseCtl}
+    <label class="rc-lab">الامتحان <small>(فيرست / ميد / فاينال)</small></label>
+    <div class="rc-chips" role="group" aria-label="القسم">${chips}</div>
+    <label class="rc-lab" for="rcText">السؤال <small>(اكتب اللي بتذكره، حتى لو مش كامل)</small></label>
+    <textarea class="rc-in" id="rcText" maxlength="1500" placeholder="مثال: سؤال عن أول إجراء عند توقف التنفس…">${escapeHtml(r.text)}</textarea>
+    <div class="rc-cnt"><span id="rcCnt">${r.text.length}</span>/1500</div>
+    <label class="rc-lab">صور <small>(اختياري، حتى ${RC_MAX_IMG} صور)</small></label>
+    <label class="rc-add"><input type="file" id="rcFile" accept="image/*" multiple hidden>📷 إرفاق صورة</label>
+    ${r.files.length ? `<div class="rc-thumbs">${r.files.map((f, i) => `<div class="rc-th"><img src="${f.url}" alt="صورة ${i + 1}"><button type="button" data-rc-rm="${i}" aria-label="حذف الصورة">✕</button></div>`).join('')}</div>` : ''}
+    <details class="rc-more" data-keep-open="rcMore"${r.options || r.myAnswer ? ' open' : ''}>
+      <summary>الخيارات وجوابك المتوقع (اختياري)</summary>
+      <label class="rc-lab" for="rcOptions">الخيارات اللي تذكرتها</label>
+      <textarea class="rc-in" id="rcOptions" maxlength="1500" style="min-height:90px;" placeholder="أ) …&#10;ب) …">${escapeHtml(r.options)}</textarea>
+      <label class="rc-lab" for="rcAnswer">الجواب اللي بتتوقعه</label>
+      <input class="rc-in" id="rcAnswer" maxlength="500" value="${hubAttr(r.myAnswer)}">
+    </details>
+    <div class="rc-msg" id="rcMsg" role="alert">${escapeHtml(r.msg)}</div>
+    <button class="btn teal solid rc-send" id="rcSend" type="submit">إرسال المساهمة</button>
+  </form>`;
+}
+function rcDoneHtml(){
+  return `
+  <div class="rc-card rc-done">
+    <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" fill="none" stroke="#1f7a8c" stroke-width="3"/><path d="M14 27l8 8 16-17" fill="none" stroke="#1f7a8c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <h2>وصلتنا مساهمتك 🙏</h2>
+    <p>رح نراجعها، وإذا انعتمدت بتنزل النقطة على حسابك وبيوصلك إشعار.</p>
+    <div class="rc-row"><button class="btn teal solid" id="rcAgain" type="button">➕ أضف سؤال ثاني</button><a class="btn" href="/my-recall">مساهماتي ونقاطي</a></div>
+  </div>`;
+}
+function pageRecall(id){
+  if(!state.session || state.session.type !== 'student') return rcNotGate('سجّل الدخول كطالب أولًا');
+  const r = rcEnsureRun(id);
+  const wrap = inner => `<section class="section"><div class="container"><div class="rc">${inner}</div></div></section>`;
+  if(r.error) return wrap(`<div class="empty-state"><h3>${escapeHtml(r.error)}</h3><a class="btn small" href="/student-space">→ مساحتي</a></div>`);
+  if(id && !r.session) return wrap(`<div style="text-align:center; padding:60px 0;"><span class="loading-dot"></span> جارِ التحميل...</div>`);
+  return wrap(r.stage === 'intro' ? rcIntroHtml() : r.stage === 'done' ? rcDoneHtml() : rcFormHtml(r));
+}
+function bindRecallEvents(id){
+  if(!state.session){ setAfterLoginRoute(id ? 'recall/' + id : 'recall'); return; }
+  if(state.session.type !== 'student' || !rcRun) return;
+  const r = rcRun, $ = x => document.getElementById(x);
+  if(id) rcLoadSession(id);
+  const start = $('rcStart');
+  if(start) start.addEventListener('click', () => { try{ sessionStorage.setItem(RC_INTRO_KEY, '1'); }catch(e){} r.stage = 'form'; render(); });
+  const again = $('rcAgain');
+  if(again) again.addEventListener('click', () => { r.stage = 'form'; r.msg = ''; render(); });
+  const form = $('rcForm'); if(!form) return;
+  const course = $('rcCourse');
+  if(course) course.addEventListener('change', e => { r.courseId = e.target.value; rcSaveDraft(); });
+  document.querySelectorAll('[data-rc-sec]').forEach(b => b.addEventListener('click', () => { r.section = r.section === b.dataset.rcSec ? '' : b.dataset.rcSec; rcSaveDraft(); render(); }));
+  $('rcText').addEventListener('input', e => { r.text = e.target.value; $('rcCnt').textContent = r.text.length; rcSaveDraft(); });
+  $('rcOptions').addEventListener('input', e => { r.options = e.target.value; rcSaveDraft(); });
+  $('rcAnswer').addEventListener('input', e => { r.myAnswer = e.target.value; rcSaveDraft(); });
+  $('rcFile').addEventListener('change', async e => {
+    const list = Array.from(e.target.files || []); e.target.value = ''; r.msg = '';
+    for(const f of list){
+      if(r.files.length >= RC_MAX_IMG){ r.msg = 'الحد الأقصى ' + RC_MAX_IMG + ' صور.'; break; }
+      if(!/^image\//.test(f.type)) continue;
+      try{ const blob = await resizeImageToBlob(f, 1400); r.files.push({ blob, url: URL.createObjectURL(blob) }); }
+      catch(err){ r.msg = 'تعذّر قراءة إحدى الصور.'; }
+    }
+    render();
+  });
+  document.querySelectorAll('[data-rc-rm]').forEach(b => b.addEventListener('click', () => {
+    const i = Number(b.dataset.rcRm), f = r.files[i]; if(f) URL.revokeObjectURL(f.url); r.files.splice(i, 1); r.msg = ''; render();
+  }));
+  form.addEventListener('submit', e => { e.preventDefault(); rcSubmit(); });
+}
+async function rcSubmit(){
+  const r = rcRun; if(!r || r.sending) return;
+  const say = m => { r.msg = m; const el = document.getElementById('rcMsg'); if(el) el.textContent = m; };
+  if(!r.courseId){ say('اختر المادة.'); return; }
+  if(!r.section){ say('اختر الامتحان (فيرست / ميد / فاينال).'); return; }
+  if(!r.text.trim() && !r.files.length){ say('اكتب السؤال أو أرفق صورة.'); return; }
+  say(''); r.sending = true;
+  const btn = document.getElementById('rcSend'); if(btn){ btn.disabled = true; btn.textContent = 'جارِ الإرسال...'; }
+  try{
+    const paths = [];
+    for(const f of r.files){
+      const path = `${state.session.phone}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+      const { error } = await supabaseClient.storage.from(RC_BUCKET).upload(path, f.blob, { contentType:'image/jpeg', upsert:false });
+      if(error) throw error;
+      paths.push(path);
+    }
+    const { data, error } = await supabaseClient.rpc('submit_recall', {
+      p_session_id: r.id || '', p_course_id: r.courseId, p_section: r.section, p_body: r.text.trim(),
+      p_options: r.options.trim(), p_my_answer: r.myAnswer.trim(), p_images: paths, p_source: r.id ? 'link' : 'space' });
+    if(error) throw error;
+    if(!data || !data.ok) throw { userMsg: (data && data.msg) || 'تعذّر الإرسال.' };
+    r.files.forEach(f => { try{ URL.revokeObjectURL(f.url); }catch(e){} });
+    r.files = []; r.text = ''; r.options = ''; r.myAnswer = ''; r.msg = ''; rcSaveDraft();
+    rcMine.loaded = false; r.sending = false; r.stage = 'done'; render();
+  }catch(e){
+    console.error('rcSubmit failed', e);
+    r.sending = false; say(e.userMsg || rcErrMsg(e));
+    if(btn){ btn.disabled = false; btn.textContent = 'إرسال المساهمة'; }
+  }
+}
+
+/* ============================ الطالب: مساهماتي ============================ */
+async function rcLoadMine(force){
+  if(rcMine.loading || (rcMine.loaded && !force) || !supabaseClient) return;
+  rcMine.loading = true; rcMine.error = '';
+  try{
+    const [a, b] = await Promise.all([
+      supabaseClient.from('recall_submissions').select('*').order('created_at', { ascending:false }).range(0, 99),
+      supabaseClient.from('points_ledger').select('delta').range(0, 4999),
+    ]);
+    if(a.error) throw a.error; if(b.error) throw b.error;
+    rcMine.items = (a.data || []).map(rcRowToItem);
+    rcMine.balance = (b.data || []).reduce((s, x) => s + Number(x.delta || 0), 0);
+    rcMine.loaded = true;
+  }catch(e){ console.error('rcLoadMine failed', e); rcMine.error = rcErrMsg(e); }
+  rcMine.loading = false;
+  if(currentRoute() === 'my-recall') render();
+}
+function pageMyRecall(){
+  if(!state.session || state.session.type !== 'student') return rcNotGate('سجّل الدخول كطالب أولًا');
+  const wrap = inner => `<section class="section"><div class="container"><div class="rc">${inner}</div></div></section>`;
+  const head = `<div class="rc-top"><h2>📝 مساهماتي</h2><div style="display:flex; gap:8px;"><a class="btn small teal solid" href="/recall">➕ أضف سؤال</a><a class="btn small" href="/student-space">→ مساحتي</a></div></div>`;
+  if(rcMine.error) return wrap(`${head}<div class="empty-state"><p>${escapeHtml(rcMine.error)}</p><button class="btn small" id="rcMineRetry">🔄 إعادة المحاولة</button></div>`);
+  if(!rcMine.loaded) return wrap(`${head}<div style="text-align:center; padding:50px 0;"><span class="loading-dot"></span> جارِ التحميل...</div>`);
+  const items = rcMine.items;
+  return wrap(`${head}
+    <div class="rc-bal"><b>${rcMine.balance}</b><span>نقطة في رصيدك<br>${items.filter(i => i.status === 'approved').length} مساهمة معتمدة من ${items.length}</span></div>
+    ${items.length ? items.map(it => `
+    <div class="rc-item">
+      <div class="rc-item-h"><b class="i18n-skip">${escapeHtml(rcCourseName(it.courseId))} — ${escapeHtml(rcSecLabel(it.section))}</b><span class="rc-st ${it.status}">${RC_STATUS[it.status] || it.status}${it.status === 'approved' && it.points ? ' · +' + it.points : ''}</span></div>
+      <div class="rc-meta">${examFmtDate(it.createdAt)} (${rcAgo(it.createdAt)})</div>
+      ${it.text ? `<div class="rc-txt i18n-skip">${escapeHtml(it.text)}</div>` : ''}
+      ${rcImgsHtml(it.images)}
+      ${it.status === 'rejected' && it.reason ? `<div class="rc-why">سبب الرفض: ${escapeHtml(it.reason)}</div>` : ''}
+    </div>`).join('') : `<div class="empty-state" style="padding:30px;"><p>ما ارسلت أي مساهمة بعد. أول سؤال بتضيفه بيبدأ رصيدك 🎯</p></div>`}`);
+}
+function bindMyRecallEvents(){
+  if(!state.session || state.session.type !== 'student') return;
+  const retry = document.getElementById('rcMineRetry');
+  if(retry) retry.addEventListener('click', () => { rcMine.error = ''; rcLoadMine(true); });
+  if(!rcMine.loaded && !rcMine.error) rcLoadMine(); else rcFillImages();
+}
+
+/* ============================ المشرف ============================ */
+async function rcLoadAdmin(force){
+  if(rcAdmin.loading || (rcAdmin.loaded && !force) || !supabaseClient) return;
+  rcAdmin.loading = true; rcAdmin.error = '';
+  try{
+    const [s, a] = await Promise.all([
+      supabaseClient.from('recall_sessions').select('*').order('created_at', { ascending:false }),
+      supabaseClient.from('recall_submissions').select('*').order('created_at', { ascending:false }).range(0, 999),
+    ]);
+    if(s.error) throw s.error; if(a.error) throw a.error;
+    rcAdmin.sessions = (s.data || []).map(rcRowToSession);
+    rcAdmin.items = (a.data || []).map(rcRowToItem);
+    rcAdmin.loaded = true;
+  }catch(e){ console.error('rcLoadAdmin failed', e); rcAdmin.error = rcErrMsg(e); }
+  rcAdmin.loading = false;
+  if(currentRoute() === 'admin-recall') render();
+}
+function rcAdminFiltered(){
+  return rcAdmin.items.filter(i => (rcAdmin.status === 'all' || i.status === rcAdmin.status) && (!rcAdmin.courseId || i.courseId === rcAdmin.courseId));
+}
+function rcAdminCard(it){
+  const sess = it.sessionId ? rcAdmin.sessions.find(s => s.id === it.sessionId) : null;
+  const done = it.status !== 'pending';
+  return `
+  <div class="rc-item">
+    <div class="rc-item-h"><b class="i18n-skip">${escapeHtml(it.name || 'طالب')} <span class="rc-meta" dir="ltr">${escapeHtml(it.phone)}</span></b><span class="rc-st ${it.status}">${RC_STATUS[it.status] || it.status}${it.status === 'approved' ? ' · +' + it.points : ''}</span></div>
+    <div class="rca-time">🕒 ${examFmtDate(it.createdAt)} <span>(${rcAgo(it.createdAt)})</span>${sess && sess.examAt ? ` · <b>${rcAfterExam(it.createdAt, sess.examAt)}</b>` : ''}</div>
+    <div class="rc-meta i18n-skip">${escapeHtml(rcCourseName(it.courseId))} — ${escapeHtml(rcSecLabel(it.section))} · ${it.source === 'link' ? '🔗 من رابط' + (sess && sess.title ? ': ' + escapeHtml(sess.title) : '') : '👤 من مساحة الطالب'}</div>
+    ${it.text ? `<div class="rc-txt i18n-skip">${escapeHtml(it.text)}</div>` : ''}
+    ${it.options ? `<div class="rc-meta" style="white-space:pre-wrap;"><b>الخيارات:</b>\n${escapeHtml(it.options)}</div>` : ''}
+    ${it.myAnswer ? `<div class="rc-meta"><b>جوابه المتوقع:</b> ${escapeHtml(it.myAnswer)}</div>` : ''}
+    ${rcImgsHtml(it.images)}
+    ${it.status === 'rejected' && it.reason ? `<div class="rc-why">سبب الرفض: ${escapeHtml(it.reason)}</div>` : ''}
+    <div class="rca-act">
+      <label>النقاط <input type="number" min="0" max="20" value="${it.status === 'approved' ? it.points : 1}" data-rc-pts="${it.id}"></label>
+      <button class="btn small teal solid" data-rc-ok="${it.id}">✅ ${it.status === 'approved' ? 'تحديث' : 'اعتماد + نقطة'}</button>
+      <input type="text" maxlength="300" placeholder="سبب الرفض (اختياري)" value="${hubAttr(it.reason)}" data-rc-why="${it.id}">
+      <button class="btn small danger" data-rc-no="${it.id}">❌ ${done && it.status === 'rejected' ? 'مرفوض' : 'رفض'}</button>
+    </div>
+  </div>`;
+}
+function pageAdminRecall(){
+  if(!isAdminSession()) return `<section class="section"><div class="wizard-wrap"><div class="empty-state"><h3>غير مصرّح</h3><p>هذه الصفحة مخصّصة للمشرف فقط. <a href="/admin-login" style="color:var(--teal); font-weight:800;">تسجيل دخول المشرف</a></p></div></div></section>`;
+  const wrap = inner => `<section class="section"><div class="container">${inner}</div></section>`;
+  if(rcAdmin.error) return wrap(`<div class="empty-state"><h3>تعذّر التحميل</h3><p>${escapeHtml(rcAdmin.error)}</p><button class="btn small" id="rcaRefresh">🔄 إعادة المحاولة</button></div>`);
+  if(!rcAdmin.loaded) return wrap(`<div style="text-align:center; padding:50px 0;"><span class="loading-dot"></span> جارِ التحميل...</div>`);
+  const f = rcAdmin.form, items = rcAdmin.items, shown = rcAdminFiltered();
+  const cnt = k => items.filter(i => i.status === k).length;
+  const usedCourses = [...new Set(items.map(i => i.courseId))];
+  const opt = (v, t, sel) => `<option value="${hubAttr(v)}"${sel ? ' selected' : ''}>${escapeHtml(t)}</option>`;
+  return wrap(`
+  <div class="toolbar"><h2>📝 مساهمات الطلاب (متذكر سؤال)</h2><div class="toolbar-actions"><button class="btn small" id="rcaRefresh">🔄 تحديث</button></div></div>
+
+  <div class="card-panel" style="padding:20px 22px; margin-bottom:18px;">
+    <h3 style="font-size:16px; margin:0 0 4px;">🔗 رابط جديد لامتحان</h3>
+    <p class="hint" style="margin:0 0 14px;">أنشئ رابطًا لمادة/امتحان معيّن وأرسله للطلاب. الطالب لازم يسجّل دخول، والمادة بتكون محدّدة تلقائيًا.</p>
+    <div class="rca-grid">
+      <div><label class="rc-lab" style="margin-top:0;">المادة</label><select class="rc-in" id="rcaCourse"><option value="">اختر المادة…</option>${state.courses.map(c => opt(c.id, c.title + (c.university && c.university !== 'عام' ? ' — ' + c.university : ''), c.id === f.courseId)).join('')}</select></div>
+      <div><label class="rc-lab" style="margin-top:0;">القسم</label><select class="rc-in" id="rcaSec">${opt('', 'كل الأقسام', !f.section)}${SECTIONS.map(s => opt(s, SECTION_LABELS[s], f.section === s)).join('')}</select></div>
+      <div><label class="rc-lab" style="margin-top:0;">موعد الامتحان <small>(اختياري)</small></label><input class="rc-in" type="datetime-local" id="rcaExam" value="${hubAttr(f.examAt)}"></div>
+      <div><label class="rc-lab" style="margin-top:0;">آخر موعد للإرسال <small>(اختياري)</small></label><input class="rc-in" type="datetime-local" id="rcaDeadline" value="${hubAttr(f.deadlineAt)}"></div>
+      <div style="grid-column:1/-1;"><label class="rc-lab" style="margin-top:0;">عنوان للرابط <small>(اختياري، يظهر عندك فقط)</small></label><input class="rc-in" id="rcaTitle" maxlength="80" value="${hubAttr(f.title)}" placeholder="مثال: فاينال أساسيات التمريض"></div>
+    </div>
+    <div style="margin-top:14px;"><button class="btn teal solid" id="rcaCreate">➕ إنشاء الرابط</button></div>
+    ${rcAdmin.sessions.length ? `<div style="margin-top:18px;">${rcAdmin.sessions.map(s => `
+      <div class="rca-sess">
+        <div class="info"><b class="i18n-skip">${escapeHtml(s.title || rcCourseName(s.courseId))}</b><small class="i18n-skip">${escapeHtml(rcCourseName(s.courseId))} · ${rcSecLabel(s.section)} · ${items.filter(i => i.sessionId === s.id).length} مساهمة${s.examAt ? ' · امتحان ' + examFmtDate(s.examAt) : ''}${s.deadlineAt ? ' · آخر إرسال ' + examFmtDate(s.deadlineAt) : ''}${s.active ? '' : ' · ⏸ متوقف'}</small></div>
+        <input class="rc-in" readonly value="${hubAttr(rcLink(s.id))}" onfocus="this.select()">
+        <button class="btn small teal solid" data-rca-copy="${s.id}">📋 نسخ الرابط</button>
+        <button class="btn small" data-rca-toggle="${s.id}">${s.active ? '⏸ إيقاف' : '▶️ تفعيل'}</button>
+        <button class="btn small danger" data-rca-del="${s.id}">${ICONS.trash}</button>
+      </div>`).join('')}</div>` : ''}
+  </div>
+
+  <div class="card-panel" style="padding:16px 20px; margin-bottom:14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+    <b style="font-size:13.5px;">المراجعة:</b>
+    <select class="bank-select" id="rcaStatus" style="width:auto;">
+      ${opt('pending', `قيد المراجعة (${cnt('pending')})`, rcAdmin.status === 'pending')}${opt('approved', `معتمد (${cnt('approved')})`, rcAdmin.status === 'approved')}${opt('rejected', `مرفوض (${cnt('rejected')})`, rcAdmin.status === 'rejected')}${opt('all', `الكل (${items.length})`, rcAdmin.status === 'all')}
+    </select>
+    <select class="bank-select" id="rcaFilterCourse" style="width:auto; max-width:260px;">${opt('', 'كل المواد', !rcAdmin.courseId)}${usedCourses.map(id => opt(id, rcCourseName(id), rcAdmin.courseId === id)).join('')}</select>
+  </div>
+  ${shown.length ? shown.map(rcAdminCard).join('') : `<div class="empty-state" style="padding:26px;"><p>${items.length ? 'ما في مساهمات بهذا الفلتر.' : 'ما وصل أي مساهمة بعد. أنشئ رابطًا وأرسله للطلاب 👆'}</p></div>`}`);
+}
+async function rcDecide(id, approve){
+  const it = rcAdmin.items.find(x => x.id === id); if(!it || rcAdmin.busy) return;
+  const ptsEl = document.querySelector('[data-rc-pts="' + id + '"]'), whyEl = document.querySelector('[data-rc-why="' + id + '"]');
+  let pts = parseInt(ptsEl && ptsEl.value, 10); if(isNaN(pts)) pts = 1; pts = Math.max(0, Math.min(20, pts));
+  const reason = whyEl ? whyEl.value.trim() : '';
+  rcAdmin.busy = id;
+  document.querySelectorAll('[data-rc-ok="' + id + '"], [data-rc-no="' + id + '"]').forEach(b => { b.disabled = true; });
+  try{
+    const { data, error } = await supabaseClient.rpc('review_recall', { p_id: id, p_approve: approve, p_points: pts, p_reason: reason });
+    if(error) throw error;
+    if(!data || !data.ok) throw { userMsg: (data && data.msg) || 'تعذّر حفظ القرار.' };
+    const changed = it.status !== data.status || (approve && it.points !== data.points);
+    it.status = data.status; it.points = Number(data.points || 0); it.reason = approve ? '' : reason; it.reviewedAt = Date.now();
+    if(changed) rcNotifyStudent(it, approve, reason);
+  }catch(e){ console.error('rcDecide failed', e); alert(e.userMsg || rcErrMsg(e)); }
+  rcAdmin.busy = ''; render();
+}
+async function rcNotifyStudent(it, approve, reason){
+  try{
+    const course = rcCourseName(it.courseId);
+    state.notifications.push({ id:'n' + Date.now(), target:'phones', targetValue:[it.phone], createdAt:Date.now(),
+      title: approve ? '✅ تم اعتماد مساهمتك' : '❌ لم تُعتمد مساهمتك',
+      body: approve ? `سؤالك في مادة ${course} انعتمد، ورصيد هذه المساهمة ${it.points} نقطة. شكرًا لمساهمتك 💙`
+                    : `مساهمتك في مادة ${course} ما انعتمدت.${reason ? '\nالسبب: ' + reason : ''}` });
+    await setData('notifications', state.notifications, true);
+  }catch(e){ console.error('rcNotifyStudent failed', e); }
+}
+async function rcCreateSession(){
+  const f = rcAdmin.form;
+  if(!f.courseId){ alert('اختر المادة أولًا.'); return; }
+  const row = { id: fbNewId(), title: f.title.trim().slice(0, 80), course_id: f.courseId, section: f.section || null,
+    exam_at: f.examAt ? new Date(f.examAt).getTime() : null, deadline_at: f.deadlineAt ? new Date(f.deadlineAt).getTime() : null, active: true, created_at: Date.now() };
+  const { error } = await supabaseClient.from('recall_sessions').insert(row);
+  if(error){ console.error(error); alert(rcErrMsg(error)); return; }
+  rcAdmin.sessions.unshift(rcRowToSession(row)); rcAdmin.form = { ...RC_EMPTY_FORM }; render();
+}
+function bindRecallAdminEvents(){
+  if(!isAdminSession()) return;
+  const $ = x => document.getElementById(x), on = (id, ev, fn) => { const el = $(id); if(el) el.addEventListener(ev, fn); };
+  on('rcaRefresh', 'click', () => { rcAdmin.error = ''; rcLoadAdmin(true); });
+  if(!rcAdmin.loaded){ if(!rcAdmin.error) rcLoadAdmin(); return; }
+  const f = rcAdmin.form;
+  on('rcaCourse', 'change', e => { f.courseId = e.target.value; });
+  on('rcaSec', 'change', e => { f.section = e.target.value; });
+  on('rcaExam', 'change', e => { f.examAt = e.target.value; });
+  on('rcaDeadline', 'change', e => { f.deadlineAt = e.target.value; });
+  on('rcaTitle', 'input', e => { f.title = e.target.value; });
+  on('rcaCreate', 'click', rcCreateSession);
+  on('rcaStatus', 'change', e => { rcAdmin.status = e.target.value; render(); });
+  on('rcaFilterCourse', 'change', e => { rcAdmin.courseId = e.target.value; render(); });
+  document.querySelectorAll('[data-rca-copy]').forEach(b => b.addEventListener('click', () => rcCopy(rcLink(b.dataset.rcaCopy), b)));
+  document.querySelectorAll('[data-rca-toggle]').forEach(b => b.addEventListener('click', async () => {
+    const s = rcAdmin.sessions.find(x => x.id === b.dataset.rcaToggle); if(!s) return;
+    const { error } = await supabaseClient.from('recall_sessions').update({ active: !s.active }).eq('id', s.id);
+    if(error){ alert(rcErrMsg(error)); return; }
+    s.active = !s.active; render();
+  }));
+  document.querySelectorAll('[data-rca-del]').forEach(b => b.addEventListener('click', async () => {
+    const s = rcAdmin.sessions.find(x => x.id === b.dataset.rcaDel); if(!s) return;
+    if(!confirm('حذف هذا الرابط؟ المساهمات اللي وصلت تبقى محفوظة.')) return;
+    const { error } = await supabaseClient.from('recall_sessions').delete().eq('id', s.id);
+    if(error){ alert(rcErrMsg(error)); return; }
+    rcAdmin.sessions = rcAdmin.sessions.filter(x => x.id !== s.id); render();
+  }));
+  document.querySelectorAll('[data-rc-ok]').forEach(b => b.addEventListener('click', () => rcDecide(b.dataset.rcOk, true)));
+  document.querySelectorAll('[data-rc-no]').forEach(b => b.addEventListener('click', () => rcDecide(b.dataset.rcNo, false)));
+  rcFillImages();
+}
+
 async function render(){
   if(!state.loaded){
     document.getElementById('app').innerHTML = `<div style="min-height:80vh; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px;"><span class="loading-dot"></span> جارِ التحميل...</div>`;
@@ -9531,6 +10089,8 @@ async function render(){
     html = pageHub(hubIdFromRoute(route));
   } else if(route.startsWith('feedback/')){
     html = pageFeedback(fbIdFromRoute(route));
+  } else if(route === 'recall' || route.startsWith('recall/')){
+    html = pageRecall(rcIdFromRoute(route));
   } else if(route.startsWith('squad/')){
     html = pageSquad(squadIdFromRoute(route));
   } else if(route.startsWith('watch/')){
@@ -9560,6 +10120,8 @@ async function render(){
       case 'admin-highyield': html = pageAdminHighYield(); break;
       case 'admin-hubs': html = pageAdminHubs(); break;
       case 'admin-feedback': html = pageAdminFeedback(); break;
+      case 'my-recall': html = pageMyRecall(); break;
+      case 'admin-recall': html = pageAdminRecall(); break;
       case 'admin-squad': html = pageAdminSquad(); break;
       case 'feedback-wall': html = pageFeedbackWall(); break;
       default: html = pageHome();
@@ -14339,6 +14901,7 @@ function bindPageEvents(route){
   if(hyRun && !route.startsWith('hy/')){ hyFlush(); hyRun = null; }
   if(hubRun && !route.startsWith('folder/')) hubRun = null;
   if(fbRun && !route.startsWith('feedback/')){ if(fbRun.timer) clearTimeout(fbRun.timer); fbRun = null; }
+  if(rcRun && !(route === 'recall' || route.startsWith('recall/'))){ rcRun.files.forEach(f => { try{ URL.revokeObjectURL(f.url); }catch(e){} }); rcRun = null; }
   /* زر الرجوع للمجلد: يظهر فوق صفحة الملخص/الاختبار إذا الطالب وصلها من مجلد */
   if(route.startsWith('hy/') || route.startsWith('exam/')){
     let back = null; try{ back = sessionStorage.getItem(HUB_BACK_KEY); }catch(e){}
@@ -14348,7 +14911,7 @@ function bindPageEvents(route){
       a.textContent = '→ رجوع إلى المجلد'; app.insertBefore(a, app.firstChild);
     }
   } else if(!route.startsWith('folder/')){ try{ sessionStorage.removeItem(HUB_BACK_KEY); }catch(e){} }
-  if(route !== 'login' && !route.startsWith('exam/') && !route.startsWith('hy/') && !route.startsWith('folder/') && !route.startsWith('squad/')){ try{ sessionStorage.removeItem(EXAM_RETURN_KEY); }catch(e){} }
+  if(route !== 'login' && !route.startsWith('exam/') && !route.startsWith('hy/') && !route.startsWith('folder/') && !route.startsWith('squad/') && !(route === 'recall' || route.startsWith('recall/'))){ try{ sessionStorage.removeItem(EXAM_RETURN_KEY); }catch(e){} }
   if(route.startsWith('hy/')) bindHyEvents(hyIdFromRoute(route));
   if(route === 'admin-highyield') bindHyAdminEvents();
   if(route.startsWith('folder/')) bindHubEvents(hubIdFromRoute(route));
@@ -14356,6 +14919,9 @@ function bindPageEvents(route){
   if(route.startsWith('feedback/')) bindFeedbackEvents(fbIdFromRoute(route));
   document.documentElement.classList.toggle('fbk-lock', route.startsWith('feedback/'));
   if(route === 'admin-feedback') bindFeedbackAdminEvents();
+  if(route === 'recall' || route.startsWith('recall/')) bindRecallEvents(rcIdFromRoute(route));
+  if(route === 'my-recall') bindMyRecallEvents();
+  if(route === 'admin-recall') bindRecallAdminEvents();
   if(route === 'feedback-wall') fbLoadWall();
   if(route === 'admin-squad') bindSquadAdminEvents();
   if(route.startsWith('squad/')) bindSquadEvents(squadIdFromRoute(route));
