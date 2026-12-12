@@ -2987,7 +2987,8 @@ function injectSpaceStyles(){
     .sp-settings{ display:inline-flex; align-items:center; gap:6px; padding:10px 16px; border-radius:99px; background:var(--ab-card); border:1.5px solid var(--ab-line); color:var(--ab-ink); font-weight:700; font-size:13px; text-decoration:none; }
     .sp-settings svg{ width:16px; height:16px; }
     .sp-tiles{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-    @media (min-width:760px){ .sp-tiles{ grid-template-columns:repeat(4,minmax(0,1fr)); } }
+    .sp-tile:last-child{ grid-column:1/-1; }
+    @media (min-width:760px){ .sp-tiles{ grid-template-columns:repeat(3,minmax(0,1fr)); } .sp-tile:last-child{ grid-column:auto; } }
     .sp-tile{ display:flex; flex-direction:column; gap:6px; padding:18px; background:var(--ab-card); border:1.5px solid var(--ab-line); border-radius:24px; text-decoration:none; color:var(--ab-txt); transition:.15s; }
     .sp-tile:hover{ border-color:var(--ab-ac); transform:translateY(-2px); }
     .sp-ic{ width:46px; height:46px; border-radius:16px; background:var(--ab-bg); color:var(--ab-ac); display:flex; align-items:center; justify-content:center; font-size:22px; margin-bottom:6px; }
@@ -2996,6 +2997,17 @@ function injectSpaceStyles(){
     .sp-tile small{ font-size:12px; line-height:1.7; opacity:.75; }
     .sp-tile.main{ background:#14606f; border-color:#14606f; color:#fff; }
     .sp-tile.main b{ color:#fff; }
+    .sp-stats{ display:flex; align-items:center; flex-wrap:wrap; gap:20px; padding:26px; border-radius:28px; text-decoration:none; color:#fff; background:#0b2f3a; border:1.5px solid #1f7a8c; box-shadow:0 14px 34px rgba(11,47,58,.28); }
+    .sp-stats-tx{ flex:1; min-width:180px; }
+    .ab .sp-stats h2{ color:#fff; font-size:26px; margin-bottom:6px; }
+    .sp-stats p{ font-size:13.5px; color:#b9dbe2; }
+    .sp-bars{ display:flex; align-items:flex-end; gap:7px; height:72px; direction:ltr; }
+    .sp-bars i{ width:11px; border-radius:99px; background:#5fe0d0; transform-origin:bottom; animation:spRise .9s ease-out both; }
+    .sp-bars i:last-child{ background:#ffc857; }
+    @keyframes spRise{ from{ transform:scaleY(0); } }
+    @media (prefers-reduced-motion:reduce){ .sp-bars i{ animation:none; } }
+    .sp-go{ flex:1 1 100%; text-align:center; background:#5fe0d0; color:#0b2f3a; font-weight:800; font-size:14.5px; padding:13px; border-radius:99px; }
+    .sp-stats:focus-visible{ outline:3px solid #ffc857; outline-offset:3px; }
     .sp-row{ display:flex; align-items:center; flex-wrap:wrap; gap:14px; }
     .sp-row > div:first-child{ flex:1; min-width:220px; }
     .sp-row p{ font-size:13px; opacity:.8; }
@@ -3034,11 +3046,16 @@ function pageStudentSpace(){
         <a href="/student-settings" class="sp-settings">${ICONS.gear} الإعدادات</a>
       </div>
 
+      <a href="/student-stats" class="sp-stats">
+        <div class="sp-stats-tx"><h2>إحصائياتي</h2><p>تابع محاضراتك ودقّتك في الأسئلة ونتائجك وأكثر أيامك نشاطًا</p></div>
+        <div class="sp-bars" aria-hidden="true">${[35,60,45,80,65,100].map(h=>`<i style="height:${h}%"></i>`).join('')}</div>
+        <span class="sp-go">عرض إحصائياتي</span>
+      </a>
+
       <div class="sp-tiles">
         ${tile('/my-courses', '📘', 'دوراتي', `${myCourseCount} دورة مفعّلة`, ' main')}
         ${tile('/bank', '❓', 'بنك الأسئلة', 'اختبر نفسك حسب دوراتك')}
         ${tile('/my-summaries', ICONS.note, 'ملخصاتي', 'ملخصاتك الخاصة محفوظة بحسابك')}
-        ${tile('/student-stats', '📊', 'إحصائياتي', 'تقدّمك ودقّتك ونتائجك')}
       </div>
 
       ${isRecallEnabled() ? `<div class="ab-box sp-row">
