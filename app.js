@@ -5955,7 +5955,7 @@ function pageAbout(){
   return `
   <section class="section">
     <div class="container ab">
-      <header class="ab-hero">
+      <div class="ab-hero">
         <img class="ab-logo" src="${MEDORA_LOGO_SM}" alt="MEDORA">
         <span class="ab-tag">من نحن</span>
         <h1>${cval('about_title')}${editBtn('about_title')}</h1>
@@ -5965,7 +5965,7 @@ function pageAbout(){
           <a class="ab-btn main" href="/courses">تصفّح الدورات</a>
           <a class="ab-btn" href="/contact">تواصل معنا</a>
         </div>
-      </header>
+      </div>
       <div class="ab-stats">
         ${state.courses.length ? stat(state.courses.length + '+', 'كورس متاح') : ''}
         ${questions ? stat(questions.toLocaleString('en') + '+', 'سؤال في البنك') : ''}
