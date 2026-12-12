@@ -5901,26 +5901,81 @@ function modalEditFile(id){
   });
 }
 
+function injectAboutStyles(){
+  if(document.getElementById('aboutStyles')) return;
+  const el = document.createElement('style');
+  el.id = 'aboutStyles';
+  el.textContent = `
+    .ab{ --ab-bg:#eaf5f8; --ab-ink:#0f4c5c; --ab-ac:#1f7a8c; --ab-card:#fff; --ab-line:#d3e6eb; --ab-txt:#17394a;
+      display:grid; gap:16px; color:var(--ab-txt); font-family:'Alexandria','Readex Pro',inherit,sans-serif; }
+    body.dark .ab{ --ab-bg:#0f1f26; --ab-ink:#d9f1f6; --ab-ac:#35a9c0; --ab-card:#15262e; --ab-line:#24414c; --ab-txt:#d5e6ec; }
+    .ab h1,.ab h2,.ab h3{ color:var(--ab-ink); font-weight:800; margin:0; }
+    .ab p{ margin:0; line-height:1.95; }
+    .ab-hero{ background:var(--ab-bg); border-radius:32px; padding:clamp(24px,5vw,56px); text-align:center; }
+    .ab-logo{ width:84px; height:84px; border-radius:26px; object-fit:cover; background:#fff; border:1.5px solid var(--ab-line); }
+    .ab-tag{ display:table; margin:14px auto; background:var(--ab-ac); color:#fff; font-weight:700; font-size:13px; padding:8px 18px; border-radius:99px; }
+    .ab .ab-hero h1{ font-size:clamp(26px,5vw,44px); line-height:1.4; max-width:18em; margin:0 auto; }
+    .ab-pulse{ display:block; width:min(440px,100%); height:48px; margin:10px auto; direction:ltr; }
+    .ab-pulse path{ fill:none; stroke:var(--ab-ac); stroke-width:3; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:1; animation:abDraw 1.8s ease-out both; }
+    @keyframes abDraw{ from{ stroke-dashoffset:1; } to{ stroke-dashoffset:0; } }
+    @media (prefers-reduced-motion:reduce){ .ab-pulse path{ animation:none; } }
+    .ab-hero p{ font-size:15.5px; max-width:640px; margin:0 auto; }
+    .ab-actions{ display:flex; justify-content:center; flex-wrap:wrap; gap:10px; margin-top:24px; }
+    .ab-btn{ padding:12px 26px; border-radius:99px; font-weight:700; font-size:14.5px; text-decoration:none; border:1.5px solid var(--ab-ac); color:var(--ab-ink); }
+    .ab-btn.main{ background:var(--ab-ac); color:#fff; }
+    .ab-btn:focus-visible{ outline:3px solid var(--ab-ink); outline-offset:3px; }
+    .ab-stats{ display:flex; flex-wrap:wrap; gap:10px; }
+    .ab-stat{ flex:1 1 90px; background:var(--ab-card); border:1.5px solid var(--ab-line); border-radius:24px; padding:18px 8px; text-align:center; }
+    .ab-stat b{ display:block; font-size:32px; color:var(--ab-ac); }
+    .ab-stat span{ font-size:13px; }
+    .ab-two{ display:grid; grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr)); gap:16px; }
+    .ab-box{ background:var(--ab-card); border:1.5px solid var(--ab-line); border-radius:28px; padding:28px; }
+    .ab-box h3{ font-size:20px; margin-bottom:10px; }
+    .ab-box.solid{ background:#14606f; border-color:#14606f; color:#fff; }
+    .ab-box.solid h3{ color:#fff; }
+    .ab-unis{ background:var(--ab-bg); border-radius:28px; padding:28px; text-align:center; }
+    .ab-unis h2{ font-size:22px; margin-bottom:20px; }
+    .ab-uni-list{ display:flex; flex-wrap:wrap; gap:14px; justify-content:center; }
+    .ab-uni{ flex:1 1 200px; max-width:300px; background:var(--ab-card); border-radius:22px; padding:20px; }
+    .ab-uni-logo{ width:72px; height:72px; margin:0 auto 10px; border-radius:50%; background:#fff; border:1.5px solid var(--ab-line); display:flex; align-items:center; justify-content:center; overflow:hidden; font-weight:800; font-size:26px; color:#1f7a8c; }
+    .ab-uni-logo img{ width:100%; height:100%; object-fit:contain; }
+    .ab-uni h3{ font-size:15.5px; margin-bottom:4px; }
+    .ab-uni small{ opacity:.7; }
+  `;
+  document.head.appendChild(el);
+}
+
 function pageAbout(){
-  const uniCards = UNIVERSITIES.map((u) => `<div class="uni-card"><div class="badge"><img src="${escapeHtml(u.logo||'')}" alt="${escapeHtml(u.name)}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'badge-fallback',textContent:'${escapeHtml((u.name||'').charAt(0))}'}))"></div><h4>${u.name}</h4><p>${u.loc} — الأردن</p></div>`).join('');
+  injectAboutStyles();
+  const uniCards = UNIVERSITIES.map(u => `<div class="ab-uni"><div class="ab-uni-logo"><img src="${escapeHtml(u.logo||'')}" alt="${escapeHtml(u.name)}" onerror="this.replaceWith(document.createTextNode(this.alt.charAt(0)))"></div><h3>${u.name}</h3><small>${u.loc} — الأردن</small></div>`).join('');
+  const questions = approxQuestionsCount();
+  const stat = (value, label) => `<div class="ab-stat"><b>${value}</b><span>${label}</span></div>`;
+  const box = (n, solid) => `<div class="ab-box${solid ? ' solid' : ''}"><h3>${cval(`mission${n}_title`)}${editBtn(`mission${n}_title`)}</h3><p>${cval(`mission${n}_desc`)}${editBtn(`mission${n}_desc`)}</p></div>`;
+
   return `
   <section class="section">
-    <div class="container">
-      <div class="about-hero">
-        <span class="eyebrow">من نحن</span>
-        <h2 style="font-size:30px; color:var(--ink); font-weight:800; margin-bottom:14px;">${cval('about_title')}${editBtn('about_title')}</h2>
-        <p style="color:var(--muted); font-size:15.5px;">${cval('about_text')}${editBtn('about_text')}</p>
+    <div class="container ab">
+      <header class="ab-hero">
+        <img class="ab-logo" src="${MEDORA_LOGO_SM}" alt="MEDORA">
+        <span class="ab-tag">من نحن</span>
+        <h1>${cval('about_title')}${editBtn('about_title')}</h1>
+        <svg class="ab-pulse" viewBox="0 0 440 48" aria-hidden="true"><path pathLength="1" d="M4 26H150l12-8 12 8h16l10 16 16-38 16 32 10-10h24q14-18 28 0H436"/></svg>
+        <p>${cval('about_text')}${editBtn('about_text')}</p>
+        <div class="ab-actions">
+          <a class="ab-btn main" href="/courses">تصفّح الدورات</a>
+          <a class="ab-btn" href="/contact">تواصل معنا</a>
+        </div>
+      </header>
+      <div class="ab-stats">
+        ${state.courses.length ? stat(state.courses.length + '+', 'كورس متاح') : ''}
+        ${questions ? stat(questions.toLocaleString('en') + '+', 'سؤال في البنك') : ''}
+        ${stat(cval('stat_partners_value') + editBtn('stat_partners_value'), cval('stat_partners_label') + editBtn('stat_partners_label'))}
       </div>
-      ${stethDivider()}
-      <div style="margin-top:40px;">
-        <div class="section-head" style="margin-bottom:20px;"><h2 style="font-size:24px;">الجامعات المشمولة حاليًا</h2></div>
-        <div class="uni-cards">${uniCards}</div>
-      </div>
-      <div class="mission-grid">
-        <div class="mission-card"><h4>${cval('mission1_title')}${editBtn('mission1_title')}</h4><p>${cval('mission1_desc')}${editBtn('mission1_desc')}</p></div>
-        <div class="mission-card"><h4>${cval('mission2_title')}${editBtn('mission2_title')}</h4><p>${cval('mission2_desc')}${editBtn('mission2_desc')}</p></div>
-        <div class="mission-card"><h4>${cval('mission3_title')}${editBtn('mission3_title')}</h4><p>${cval('mission3_desc')}${editBtn('mission3_desc')}</p></div>
-        <div class="mission-card"><h4>${cval('mission4_title')}${editBtn('mission4_title')}</h4><p>${cval('mission4_desc')}${editBtn('mission4_desc')}</p></div>
+      <div class="ab-two">${box(1, true)}${box(2)}</div>
+      <div class="ab-two">${box(3)}${box(4)}</div>
+      <div class="ab-unis">
+        <h2>الجامعات المشمولة حاليًا</h2>
+        <div class="ab-uni-list">${uniCards}</div>
       </div>
     </div>
   </section>
