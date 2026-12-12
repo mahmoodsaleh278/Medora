@@ -2870,7 +2870,41 @@ function pageHome(){
 /* =========================================================
    PAGE: COURSES (list)
    ========================================================= */
+function injectCoursesStyles(){
+  injectAboutStyles();
+  if(document.getElementById('coursesStyles')) return;
+  const el = document.createElement('style');
+  el.id = 'coursesStyles';
+  el.textContent = `
+    .cs-head{ background:var(--ab-bg); border-radius:28px; padding:clamp(20px,4vw,36px); }
+    .ab .cs-head h1{ font-size:clamp(26px,5vw,38px); margin-bottom:6px; }
+    .cs-head p{ font-size:14px; opacity:.85; }
+    .cs-tools{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:20px; }
+    .cs-search{ grid-column:1/-1; }
+    .cs-tools label{ display:grid; gap:6px; font-size:12.5px; font-weight:700; color:var(--ab-ink); min-width:0; }
+    .cs-tools input,.cs-tools select{ width:100%; box-sizing:border-box; font-family:inherit; font-size:14px; padding:13px 16px; border-radius:16px; border:1.5px solid var(--ab-line); background:var(--ab-card); color:var(--ab-txt); }
+    .cs-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr)); gap:16px; }
+    .cs-card{ --cv:#14606f; display:flex; flex-direction:column; background:var(--ab-card); border:1.5px solid var(--ab-line); border-radius:28px; overflow:hidden; }
+    .cs-card.dent{ --cv:#2c4f9e; }
+    .cs-cover{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:18px 20px; background:var(--cv); }
+    .cs-emblem{ width:52px; height:52px; border-radius:18px; background:#fff; color:var(--cv); display:flex; align-items:center; justify-content:center; font-size:26px; }
+    .cs-emblem svg{ width:28px; height:28px; }
+    .cs-cover .lecture-tier-tag{ background:#fff; color:#17394a; border-radius:99px; padding:6px 12px; }
+    .cs-body{ flex:1; display:flex; flex-direction:column; gap:8px; padding:20px; }
+    .cs-uni{ font-size:12px; font-weight:700; color:var(--ab-ac); }
+    .ab .cs-body h3{ font-size:19px; line-height:1.6; }
+    .cs-body p{ font-size:13px; opacity:.8; }
+    .cs-meta{ display:flex; flex-wrap:wrap; gap:8px; margin-top:auto; padding-top:8px; }
+    .cs-meta span{ background:var(--ab-bg); border-radius:99px; padding:6px 12px; font-size:12px; font-weight:700; }
+    .cs-actions{ display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+    .cs-open{ flex:1 1 100%; text-align:center; }
+    :is(.cs-tools input,.cs-tools select):focus-visible{ outline:3px solid var(--ab-ac); outline-offset:2px; }
+  `;
+  document.head.appendChild(el);
+}
+
 function pageCourses(){
+  injectCoursesStyles();
   const filters = ['الكل', ...UNIVERSITIES.map(u=>u.name), 'عام'];
   const majorFilters = ['الكل', ...MAJORS.map(m=>m.name)];
   const isAdmin = state.session && state.session.type === 'admin';
@@ -2892,29 +2926,23 @@ function pageCourses(){
 
   const cards = pageCourseList.map(c => {
     const lectureCount = courseLectureCount(c.id, isAdmin);
+    const major = c.major || 'التمريض';
     return `
-    <div class="course-card">
-      <div class="course-top"></div>
-      <div class="course-body">
-        <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
-          <div class="course-emblem">${majorEmblem(c.major || 'التمريض')}</div>
-          ${priceBadgeHtml(c, isAdmin)}
-        </div>
-        <div class="course-uni">${escapeHtml(c.university)}</div>
+    <article class="cs-card${major.includes('أسنان') ? ' dent' : ''}">
+      <div class="cs-cover"><span class="cs-emblem">${majorEmblem(major)}</span>${priceBadgeHtml(c, isAdmin)}</div>
+      <div class="cs-body">
+        <span class="cs-uni">${escapeHtml(c.university)}</span>
         <h3 class="i18n-skip">${escapeHtml(c.title)}</h3>
         <p class="i18n-skip">${escapeHtml(c.description || '')}</p>
-        <div class="course-stats-row">
-          <span class="course-stat-chip">⏱ ${c.hours} ساعات</span>
-          <span class="course-stat-chip">🎬 ${lectureCount} محاضرة</span>
-        </div>
-        <div class="course-actions">
-          <a href="/course/${c.id}" class="btn teal small">الانتقال للدورة</a>
+        <div class="cs-meta"><span>⏱ ${c.hours} ساعات</span><span>🎬 ${lectureCount} محاضرة</span></div>
+        <div class="cs-actions">
+          <a href="/course/${c.id}" class="ab-btn main cs-open">الانتقال للدورة</a>
           ${courseSubscribeActionHtml(c, isAdmin)}
           ${isAdmin ? `<button class="btn edit small" data-edit-course="${c.id}">${ICONS.edit} تعديل</button>` : ''}
           ${isAdmin ? `<button class="btn danger small" data-del-course="${c.id}">${ICONS.trash} حذف</button>` : ''}
         </div>
       </div>
-    </div>`;
+    </article>`;
   }).join('');
 
   const paginationHtml = courses.length ? `
@@ -2938,30 +2966,19 @@ function pageCourses(){
 
   return `
   <section class="section">
-    <div class="container">
-      <div class="courses-hero">
-        <div class="courses-hero-inner">
-          <h2>الدورات التعليمية</h2>
-          <p>تصفّح الدورات المتاحة، فلتر حسب تخصصك وجامعتك، أو ابحث مباشرة</p>
-          <div class="courses-search">
-            <span class="search-icon">🔍</span>
-            <input type="text" id="courseSearchInput" placeholder="ابحث عن مادة أو جامعة..." value="${escapeHtml(state.courseSearch||'')}">
-          </div>
+    <div class="container ab">
+      <div class="cs-head">
+        <h1>الدورات التعليمية</h1>
+        <p>تصفّح الدورات المتاحة، فلتر حسب تخصصك وجامعتك، أو ابحث مباشرة</p>
+        <div class="cs-tools">
+          <input type="search" id="courseSearchInput" class="cs-search" aria-label="ابحث عن مادة أو جامعة" placeholder="ابحث عن مادة أو جامعة..." value="${escapeHtml(state.courseSearch||'')}">
+          <label>الجامعة<select id="uniFilterSelect">${uniOptions}</select></label>
+          <label>التخصص<select id="majorFilterSelect">${majorOptions}</select></label>
         </div>
       </div>
       ${coverageLine}
       ${isAdmin ? `<div class="toolbar" style="justify-content:flex-end;"><button class="btn teal solid" id="addCourseBtn">${ICONS.plus} إضافة كورس جديد</button></div>` : ''}
-      <div class="filter-dropdown-bar">
-        <div class="filter-dropdown">
-          <label>الجامعة</label>
-          <select id="uniFilterSelect">${uniOptions}</select>
-        </div>
-        <div class="filter-dropdown">
-          <label>التخصص</label>
-          <select id="majorFilterSelect">${majorOptions}</select>
-        </div>
-      </div>
-      ${courses.length ? `<div class="course-canvas" id="courseCanvas"><div class="course-grid">${cards}</div></div>${paginationHtml}` : `<div class="empty-state"><h3>لا توجد كورسات ضمن هذا التصنيف</h3><p>جرّب تصنيفًا آخر${isAdmin ? '، أو أضف كورسًا جديدًا.' : '.'}</p></div>`}
+      ${courses.length ? `<div class="course-canvas" id="courseCanvas"><div class="cs-grid">${cards}</div></div>${paginationHtml}` : `<div class="empty-state"><h3>لا توجد كورسات ضمن هذا التصنيف</h3><p>جرّب تصنيفًا آخر${isAdmin ? '، أو أضف كورسًا جديدًا.' : '.'}</p></div>`}
     </div>
   </section>
   `;
