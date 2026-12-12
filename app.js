@@ -5985,11 +5985,39 @@ function pageAbout(){
 /* =========================================================
    PAGE: CONTACT
    ========================================================= */
+function injectContactStyles(){
+  injectAboutStyles();
+  if(document.getElementById('contactStyles')) return;
+  const el = document.createElement('style');
+  el.id = 'contactStyles';
+  el.textContent = `
+    .ct-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)); gap:16px; align-items:start; }
+    .ct-list{ display:grid; gap:12px; }
+    .ct-item{ display:flex; align-items:center; gap:14px; padding:18px; background:var(--ab-card); border:1.5px solid var(--ab-line); border-radius:22px; }
+    .ct-ic{ flex:none; width:48px; height:48px; border-radius:16px; background:var(--ab-ac); color:#fff; display:flex; align-items:center; justify-content:center; }
+    .ct-ic svg{ width:22px; height:22px; }
+    .ct-item small{ display:block; opacity:.7; font-size:12px; margin-bottom:3px; }
+    .ct-item a,.ct-item span{ color:var(--ab-ink); font-weight:700; font-size:14.5px; text-decoration:none; overflow-wrap:anywhere; }
+    .ct-item > div:last-child{ min-width:0; }
+    .ab .ct-form h2{ font-size:22px; margin-bottom:6px; }
+    .ct-form .ct-sub{ font-size:13px; opacity:.75; margin-bottom:20px; }
+    .ct-form .field input,.ct-form .field textarea{ width:100%; box-sizing:border-box; font-family:inherit; background:var(--ab-bg); color:var(--ab-txt); border:1.5px solid var(--ab-line); border-radius:16px; padding:13px 16px; }
+    .ct-form .field textarea{ min-height:130px; resize:vertical; }
+    .ct-form .field input:focus,.ct-form .field textarea:focus{ outline:2px solid var(--ab-ac); outline-offset:1px; }
+    .ct-form .field{ margin-bottom:14px; }
+    .ct-form .field label{ display:block; margin-bottom:6px; }
+    .ct-send{ width:100%; border:0; cursor:pointer; font-family:inherit; font-weight:700; font-size:15px; padding:15px; border-radius:99px; background:var(--ab-ac); color:#fff; }
+    .ct-send:focus-visible{ outline:3px solid var(--ab-ink); outline-offset:3px; }
+  `;
+  document.head.appendChild(el);
+}
+
 function pageContact(){
+  injectContactStyles();
   const isAdmin = state.session && state.session.type === 'admin';
   const messagesHtml = isAdmin ? `
-    <div class="messages-list">
-      <h3 style="color:var(--ink); font-size:17px; font-weight:800; margin-bottom:14px;">الرسائل الواردة (${state.messages.length})</h3>
+    <div class="messages-list ab-box">
+      <h3>الرسائل الواردة (${state.messages.length})</h3>
       ${state.messages.length ? state.messages.slice().reverse().map(m => `
         <div class="message-card">
           <div class="m-head"><b>${escapeHtml(m.name)}</b><button class="btn danger small" data-del-message="${m.id}">${ICONS.trash} حذف</button></div>
@@ -6000,30 +6028,38 @@ function pageContact(){
     </div>
   ` : '';
 
+  const email = String(cval('contact_email'));
+  const phone = String(cval('contact_phone'));
+  const item = (icon, label, value, key) => `<div class="ct-item"><div class="ct-ic">${icon}</div><div><small>${label}</small>${value}${editBtn(key)}</div></div>`;
+
   return `
   <section class="section">
-    <div class="container">
-      <div class="section-head"><span class="eyebrow">${cval('contact_eyebrow')}${editBtn('contact_eyebrow')}</span><h2>${cval('contact_title')}${editBtn('contact_title')}</h2><p>${cval('contact_desc')}${editBtn('contact_desc')}</p></div>
-      <div class="contact-grid">
-        <div class="contact-info-card">
-          <h3>معلومات التواصل</h3>
-          <div class="contact-row"><div class="ic">${ICONS.mail}</div><div><b>البريد الإلكتروني</b><span>${cval('contact_email')}${editBtn('contact_email')}</span></div></div>
-          <div class="contact-row"><div class="ic">${ICONS.phone}</div><div><b>الهاتف</b><span>${cval('contact_phone')}${editBtn('contact_phone')}</span></div></div>
-          <div class="contact-row"><div class="ic">${ICONS.pin}</div><div><b>الموقع</b><span style="direction:rtl;">${cval('contact_location')}${editBtn('contact_location')}</span></div></div>
-          ${messagesHtml}
+    <div class="container ab">
+      <div class="ab-hero">
+        <span class="ab-tag">${cval('contact_eyebrow')}${editBtn('contact_eyebrow')}</span>
+        <h1>${cval('contact_title')}${editBtn('contact_title')}</h1>
+        <svg class="ab-pulse" viewBox="0 0 440 48" aria-hidden="true"><path pathLength="1" d="M4 26H150l12-8 12 8h16l10 16 16-38 16 32 10-10h24q14-18 28 0H436"/></svg>
+        <p>${cval('contact_desc')}${editBtn('contact_desc')}</p>
+      </div>
+      <div class="ct-grid">
+        <div class="ct-list">
+          ${item(ICONS.mail, 'البريد الإلكتروني', `<a href="mailto:${escapeHtml(email)}" dir="ltr">${email}</a>`, 'contact_email')}
+          ${item(ICONS.phone, 'الهاتف', `<a href="tel:${phone.replace(/[^\d+]/g,'')}" dir="ltr">${phone}</a>`, 'contact_phone')}
+          ${item(ICONS.pin, 'الموقع', `<span>${cval('contact_location')}</span>`, 'contact_location')}
         </div>
-        <div class="card-panel" style="padding:30px;">
-          <h2 style="text-align:start; font-size:20px;">أرسل رسالة</h2>
-          <p class="sub" style="text-align:start; margin-bottom:20px;">سنقوم بالرد عليك عبر البريد الإلكتروني المُدخل</p>
+        <div class="ab-box ct-form">
+          <h2>أرسل رسالة</h2>
+          <p class="ct-sub">سنقوم بالرد عليك عبر البريد الإلكتروني المُدخل</p>
           <div id="contactMsg"></div>
           <form id="contactForm">
             <div class="field"><label>الاسم</label><input type="text" name="name" required placeholder="اسمك الكامل"></div>
             <div class="field"><label>البريد الإلكتروني</label><input type="email" name="email" required placeholder="example@email.com" style="direction:ltr; text-align:start;"></div>
             <div class="field"><label>الرسالة</label><textarea name="message" required placeholder="اكتب رسالتك هنا..."></textarea></div>
-            <button type="submit" class="btn teal solid" style="width:100%; justify-content:center;">إرسال الرسالة</button>
+            <button type="submit" class="ct-send">إرسال الرسالة</button>
           </form>
         </div>
       </div>
+      ${messagesHtml}
     </div>
   </section>
   `;
