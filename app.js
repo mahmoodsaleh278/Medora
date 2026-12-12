@@ -2973,81 +2973,86 @@ function pageCourses(){
 /* =========================================================
    PAGE: STUDENT SPACE (hub shown after student login)
    ========================================================= */
+function injectSpaceStyles(){
+  injectAboutStyles();
+  if(document.getElementById('spaceStyles')) return;
+  const el = document.createElement('style');
+  el.id = 'spaceStyles';
+  el.textContent = `
+    .sp-head{ display:flex; align-items:center; flex-wrap:wrap; gap:16px; background:var(--ab-bg); border-radius:28px; padding:24px; }
+    .sp-avatar{ flex:none; width:68px; height:68px; border-radius:22px; object-fit:cover; background:var(--ab-ac); color:#fff; display:flex; align-items:center; justify-content:center; font-size:30px; }
+    .sp-who{ flex:1; min-width:170px; }
+    .ab .sp-who h1{ font-size:clamp(20px,4.5vw,30px); line-height:1.5; }
+    .sp-who p{ font-size:13.5px; opacity:.8; }
+    .sp-settings{ display:inline-flex; align-items:center; gap:6px; padding:10px 16px; border-radius:99px; background:var(--ab-card); border:1.5px solid var(--ab-line); color:var(--ab-ink); font-weight:700; font-size:13px; text-decoration:none; }
+    .sp-settings svg{ width:16px; height:16px; }
+    .sp-tiles{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    @media (min-width:760px){ .sp-tiles{ grid-template-columns:repeat(4,minmax(0,1fr)); } }
+    .sp-tile{ display:flex; flex-direction:column; gap:6px; padding:18px; background:var(--ab-card); border:1.5px solid var(--ab-line); border-radius:24px; text-decoration:none; color:var(--ab-txt); transition:.15s; }
+    .sp-tile:hover{ border-color:var(--ab-ac); transform:translateY(-2px); }
+    .sp-ic{ width:46px; height:46px; border-radius:16px; background:var(--ab-bg); color:var(--ab-ac); display:flex; align-items:center; justify-content:center; font-size:22px; margin-bottom:6px; }
+    .sp-ic svg{ width:22px; height:22px; }
+    .sp-tile b{ color:var(--ab-ink); font-size:16px; }
+    .sp-tile small{ font-size:12px; line-height:1.7; opacity:.75; }
+    .sp-tile.main{ background:#14606f; border-color:#14606f; color:#fff; }
+    .sp-tile.main b{ color:#fff; }
+    .sp-row{ display:flex; align-items:center; flex-wrap:wrap; gap:14px; }
+    .sp-row > div:first-child{ flex:1; min-width:220px; }
+    .sp-row p{ font-size:13px; opacity:.8; }
+    .ab .sp-row h3,.ab .sp-coupon h3{ font-size:17px; margin-bottom:4px; }
+    .sp-coupon p{ font-size:13px; opacity:.8; margin-bottom:14px; }
+    .sp-coupon form{ display:flex; flex-wrap:wrap; gap:10px; }
+    .sp-coupon input{ flex:1; min-width:190px; direction:ltr; font-family:monospace; letter-spacing:1px; text-transform:uppercase; padding:13px 16px; border-radius:99px; border:1.5px solid var(--ab-line); background:var(--ab-bg); color:var(--ab-txt); }
+    .sp-coupon button{ cursor:pointer; font-family:inherit; }
+    :is(.sp-tile,.sp-settings,.sp-coupon input):focus-visible{ outline:3px solid var(--ab-ac); outline-offset:2px; }
+  `;
+  document.head.appendChild(el);
+}
+
 function pageStudentSpace(){
   if(!state.session || state.session.type !== 'student'){
     return `<section class="section"><div class="container"><div class="empty-state"><h3>سجّل الدخول أولًا</h3><p>مساحة الطالب متاحة فقط للطلاب المسجّلين. <a href="/login" style="color:var(--teal); font-weight:800;">تسجيل الدخول</a></p></div></div></section>`;
   }
+  injectSpaceStyles();
   const uni = state.session.university || '—';
   const major = state.session.major || '—';
   const myEnrollments = state.enrollments.filter(e=>e.phone===state.session.phone);
   const myCourseCount = new Set(myEnrollments.map(e=>e.courseId)).size;
+  const tile = (href, icon, title, desc, extra='') => `<a href="${href}" class="sp-tile${extra}"><span class="sp-ic" aria-hidden="true">${icon}</span><b>${title}</b><small>${desc}</small></a>`;
 
   return `
   <section class="section">
-    <div class="container">
-      <div class="course-hero-banner">
-        <a href="/student-settings" class="hero-settings-btn">${ICONS.gear} الإعدادات</a>
-        <div class="course-hero-banner-inner">
-          <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
-            ${state.session.avatar
-              ? `<img src="${state.session.avatar}" alt="الصورة الشخصية" style="width:64px; height:64px; border-radius:50%; object-fit:cover; border:2px solid rgba(255,255,255,0.4); flex-shrink:0;">`
-              : `<div class="course-emblem" style="background:rgba(255,255,255,0.15); width:64px; height:64px; font-size:30px;">${majorEmblem(major)}</div>`}
-            <div>
-              <h1 style="margin-bottom:4px;">👋 ${escapeHtml(state.session.name)}</h1>
-              <p style="margin-bottom:0;">${escapeHtml(uni)} — ${escapeHtml(major)}</p>
-            </div>
-          </div>
-          <div style="margin-top:18px; display:flex; gap:10px; flex-wrap:wrap;">
-            <span class="chip" style="cursor:default;">🎓 ${escapeHtml(uni)}</span>
-            <span class="chip" style="cursor:default;">📚 ${escapeHtml(major)}</span>
-            <span class="chip" style="cursor:default;">✅ ${myCourseCount} دورة مفعّلة</span>
-          </div>
+    <div class="container ab">
+      <div class="sp-head">
+        ${state.session.avatar
+          ? `<img class="sp-avatar" src="${state.session.avatar}" alt="الصورة الشخصية">`
+          : `<div class="sp-avatar">${majorEmblem(major)}</div>`}
+        <div class="sp-who">
+          <h1>أهلًا، ${escapeHtml(state.session.name)}</h1>
+          <p>${escapeHtml(uni)} — ${escapeHtml(major)}</p>
         </div>
+        <a href="/student-settings" class="sp-settings">${ICONS.gear} الإعدادات</a>
       </div>
 
-      <a href="/student-stats" style="display:flex; align-items:center; gap:18px; flex-wrap:wrap; text-decoration:none; margin:6px 0 18px; padding:22px 24px; border-radius:20px; color:#fff; background:linear-gradient(135deg, var(--teal), var(--navy)); box-shadow:0 10px 28px rgba(0,0,0,.14); position:relative; overflow:hidden;">
-        <div style="font-size:42px; line-height:1; flex-shrink:0;">📊</div>
-        <div style="flex:1; min-width:210px;">
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <b style="font-size:20px;">إحصائياتي</b>
-            <span style="background:rgba(255,255,255,.22); padding:2px 11px; border-radius:99px; font-size:11.5px; font-weight:800;">جديد</span>
-          </div>
-          <p style="margin:6px 0 0; opacity:.92; font-size:13.5px; line-height:1.8;">تابع محاضراتك ودقّتك في الأسئلة ونتائجك وأكثر أيامك نشاطًا</p>
-        </div>
-        <div aria-hidden="true" style="display:flex; align-items:flex-end; gap:5px; height:44px; opacity:.55;">
-          <i style="width:8px; height:40%; background:#fff; border-radius:3px;"></i><i style="width:8px; height:70%; background:#fff; border-radius:3px;"></i><i style="width:8px; height:55%; background:#fff; border-radius:3px;"></i><i style="width:8px; height:100%; background:#fff; border-radius:3px;"></i><i style="width:8px; height:65%; background:#fff; border-radius:3px;"></i>
-        </div>
-        <span style="background:#fff; color:var(--navy); font-weight:800; font-size:13.5px; padding:9px 18px; border-radius:99px; flex-shrink:0;">عرض إحصائياتي ←</span>
-      </a>
-      ${isRecallEnabled() ? `<div class="rc-entry">
-        <div class="rc-entry-ic" aria-hidden="true">📝</div>
-        <div class="rc-entry-tx"><b>متذكر سؤال من الامتحان؟</b><p>شاركنا اللي بتذكره، وعن كل سؤال بنعتمده بتنزل نقطة على حسابك.</p></div>
-        <div class="rc-entry-ac"><a class="rc-entry-btn" href="/recall">شارك سؤال</a><a class="rc-entry-link" href="/my-recall">مساهماتي ونقاطي</a></div>
+      <div class="sp-tiles">
+        ${tile('/my-courses', '📘', 'دوراتي', `${myCourseCount} دورة مفعّلة`, ' main')}
+        ${tile('/bank', '❓', 'بنك الأسئلة', 'اختبر نفسك حسب دوراتك')}
+        ${tile('/my-summaries', ICONS.note, 'ملخصاتي', 'ملخصاتك الخاصة محفوظة بحسابك')}
+        ${tile('/student-stats', '📊', 'إحصائياتي', 'تقدّمك ودقّتك ونتائجك')}
+      </div>
+
+      ${isRecallEnabled() ? `<div class="ab-box sp-row">
+        <div><h3>متذكر سؤال من الامتحان؟</h3><p>شاركنا اللي بتذكره، وعن كل سؤال بنعتمده بتنزل نقطة على حسابك.</p></div>
+        <a class="ab-btn main" href="/recall">شارك سؤال</a>
+        <a class="ab-btn" href="/my-recall">مساهماتي ونقاطي</a>
       </div>` : ''}
-      <div class="option-cards" style="margin-top:6px;">
-        <a href="/my-courses" class="option-card" style="text-decoration:none; display:block;">
-          <div style="font-size:30px; margin-bottom:10px;">📘</div>
-          <b>دوراتي</b>
-          <span>تصفّح الدورات والمحاضرات المفعّلة لديك</span>
-        </a>
-        <a href="/bank" class="option-card" style="text-decoration:none; display:block;">
-          <div style="font-size:30px; margin-bottom:10px;">❓</div>
-          <b>بنك الأسئلة</b>
-          <span>ابدأ اختبارًا من بنك الأسئلة حسب دوراتك</span>
-        </a>
-        <a href="/my-summaries" class="option-card" style="text-decoration:none; display:block;">
-          <div style="font-size:30px; margin-bottom:10px;">${ICONS.note}</div>
-          <b>ملخصاتي</b>
-          <span>أضف ملخصاتك الخاصة واحتفظ بها في حسابك</span>
-        </a>
-      </div>
 
-      <div class="card-panel" style="margin-top:24px; padding:26px;">
-        <h3 style="font-size:17px; margin-bottom:6px;">🎟️ عندك كود كوبون؟</h3>
-        <p class="sub" style="margin-bottom:16px;">أدخل كود الكوبون هنا للحصول على فتح مجاني أو خصم على إحدى المواد، أو لفتح مواد داخل بنك الأسئلة.</p>
-        <form id="couponRedeemForm" style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-start;">
-          <input type="text" name="couponCode" required placeholder="مثال: ABC12345" style="flex:1; min-width:200px; direction:ltr; font-family:monospace; letter-spacing:1px; text-transform:uppercase; padding:12px 14px; border-radius:10px; border:1.5px solid var(--border); background:var(--card); color:var(--text); font-size:14px;">
-          <button type="submit" class="btn teal solid">تفعيل الكوبون</button>
+      <div class="ab-box sp-coupon">
+        <h3>عندك كود كوبون؟</h3>
+        <p>أدخل الكود للحصول على فتح مجاني أو خصم على إحدى المواد، أو لفتح مواد داخل بنك الأسئلة.</p>
+        <form id="couponRedeemForm">
+          <input type="text" name="couponCode" required placeholder="مثال: ABC12345" aria-label="كود الكوبون">
+          <button type="submit" class="ab-btn main">تفعيل الكوبون</button>
         </form>
         <div id="couponRedeemMsg" style="margin-top:12px;"></div>
       </div>
