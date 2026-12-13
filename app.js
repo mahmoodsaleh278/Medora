@@ -3214,6 +3214,83 @@ function pageMyTeachCourses(){
   `;
 }
 
+/* ====== دوراتي: معرفة مكان توقّف الطالب ====== */
+function lastLectureKey(courseId){ return `medora_last:${state.session.phone}:${courseId}`; }
+
+function resumeInfo(courseId){
+  const sections = courseSections(courseId);
+  const list = state.lectures
+    .filter(l=>l.courseId===courseId && !l.hidden && sectionUnlocked(courseId, l.section))
+    .sort((x,y)=>sections.indexOf(x.section) - sections.indexOf(y.section));
+  const done = list.filter(l=>isLectureWatched(l.id)).length;
+  let lastId = null;
+  try{ lastId = localStorage.getItem(lastLectureKey(courseId)); }catch(e){}
+  let at = list.findIndex(l=>String(l.id)===lastId);
+  /* على جهاز جديد: نعتمد على آخر محاضرة مشاهَدة حسب الترتيب */
+  if(at < 0) list.forEach((l,i)=>{ if(isLectureWatched(l.id)) at = i; });
+  const open = l => !isLectureWatched(l.id);
+  const next = list.slice(Math.max(at,0)).find(open) || list.find(open) || null;
+  return { list, done, next, started: done > 0 || lastId !== null, pct: list.length ? Math.round(done/list.length*100) : 0 };
+}
+
+document.addEventListener('click', (e)=>{
+  /* نحفظ آخر محاضرة فتحها الطالب */
+  const summary = e.target.closest('.lecture-row-summary');
+  if(summary && state.session && state.session.type === 'student'){
+    const row = summary.parentElement;
+    const id = (row.getAttribute('data-keep-open')||'').replace('lec:','');
+    const lecture = state.lectures.find(l=>String(l.id)===id);
+    if(lecture && !row.classList.contains('locked')){
+      try{ localStorage.setItem(lastLectureKey(lecture.courseId), id); }catch(err){}
+    }
+  }
+  /* زر "أكمل": نفتح القسم والمحاضرة بعد ما تنرسم صفحة المادة */
+  const resume = e.target.closest('[data-resume-lecture]');
+  if(!resume) return;
+  const id = resume.getAttribute('data-resume-lecture');
+  let tries = 0;
+  const timer = setInterval(()=>{
+    const row = document.querySelector(`details[data-keep-open="lec:${CSS.escape(id)}"]`);
+    if(row){
+      clearInterval(timer);
+      setTimeout(()=>{
+        const target = document.querySelector(`details[data-keep-open="lec:${CSS.escape(id)}"]`);
+        if(!target) return;
+        const section = target.closest('.section-group');
+        if(section) section.open = true;
+        target.open = true;
+        target.scrollIntoView({ behavior:'smooth', block:'center' });
+      }, 500);
+    } else if(++tries > 40) clearInterval(timer);
+  }, 150);
+});
+
+function injectMyCoursesStyles(){
+  injectAboutStyles();
+  if(document.getElementById('myCoursesStyles')) return;
+  const el = document.createElement('style');
+  el.id = 'myCoursesStyles';
+  el.textContent = `
+    .mc-head{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; }
+    .ab .mc-head h1{ font-size:30px; }
+    .mc-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr)); gap:16px; }
+    .mc-card{ display:flex; flex-direction:column; gap:14px; background:var(--ab-card); border:1.5px solid var(--ab-line); border-radius:28px; padding:20px; }
+    .mc-top{ display:flex; align-items:center; gap:14px; }
+    .mc-ring{ flex:none; width:68px; height:68px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:conic-gradient(var(--ab-ac) calc(var(--p) * 1%), var(--ab-bg) 0); }
+    .mc-ring span{ width:52px; height:52px; border-radius:50%; background:var(--ab-card); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:14px; color:var(--ab-ink); }
+    .mc-name{ min-width:0; }
+    .ab .mc-name h3{ font-size:17px; line-height:1.6; }
+    .mc-name p,.mc-count{ font-size:12px; opacity:.75; }
+    .mc-where{ display:grid; gap:4px; background:var(--ab-bg); border-radius:18px; padding:14px 16px; }
+    .mc-where small,.mc-where span{ font-size:12px; opacity:.75; }
+    .mc-where b{ color:var(--ab-ink); font-size:15px; }
+    .mc-actions{ display:flex; flex-wrap:wrap; gap:8px; margin-top:auto; }
+    .mc-actions .ab-btn{ flex:1; text-align:center; white-space:nowrap; }
+    .mc-actions .ab-btn.main{ flex:1 1 100%; }
+  `;
+  document.head.appendChild(el);
+}
+
 function pageMyCourses(){
   if(isTeacherSession()) return pageMyTeachCourses();
   if(!state.session || state.session.type !== 'student'){
@@ -3222,43 +3299,38 @@ function pageMyCourses(){
   const myEnrollments = state.enrollments.filter(e=>e.phone===state.session.phone);
   const myCourseIds = myEnrollments.map(e=>e.courseId);
   const courses = state.courses.filter(c=>myCourseIds.includes(c.id));
-  const rows = courses.map(c => {
-    const lectureCount = courseLectureCount(c.id, false);
+  injectMyCoursesStyles();
+  const cards = courses.map(c => {
     const myEntries = myEnrollments.filter(e=>e.courseId===c.id);
     const sectionsLabel = myEntries.some(e=>!e.section) ? 'الكورس بالكامل' : myEntries.map(e=>SECTION_LABELS[e.section]).join(' + ');
-    const { watched, total, pct } = courseProgress(c.id);
+    const { list, done, pct, next, started } = resumeInfo(c.id);
+    const major = c.major || 'التمريض';
     return `
-    <a href="/course/${c.id}" class="my-course-row">
-      <div class="course-emblem">${majorEmblem(c.major || 'التمريض')}</div>
-      <div class="my-course-info">
-        <div class="my-course-row-top">
-          <h3>${escapeHtml(c.title)}</h3>
-          <span class="chip" style="cursor:default; padding:4px 10px; font-size:12px;">${escapeHtml(c.major || 'التمريض')}</span>
-        </div>
-        <div class="course-uni">${escapeHtml(c.university)}</div>
-        <div class="course-stats-row" style="margin-bottom:0;">
-          <span class="course-stat-chip">⏱ ${c.hours} ساعات</span>
-          <span class="course-stat-chip">🎬 ${lectureCount} محاضرة</span>
-          <span class="course-stat-chip">✅ ${escapeHtml(sectionsLabel)}</span>
+    <article class="mc-card">
+      <div class="mc-top">
+        <div class="mc-ring" style="--p:${pct}" role="img" aria-label="أنجزت ${pct}%"><span>${pct}%</span></div>
+        <div class="mc-name">
+          <h3 class="i18n-skip">${escapeHtml(c.title)}</h3>
+          <p>${escapeHtml(c.university)} · ${escapeHtml(sectionsLabel)}</p>
         </div>
       </div>
-      <div class="my-course-progress">
-        <div class="my-course-progress-head"><span>مستوى التقدم</span><b>${pct}%</b></div>
-        <div class="my-course-progress-track"><div class="my-course-progress-fill" style="width:${pct}%;"></div></div>
-        <span class="my-course-progress-sub">${total ? `${watched} من ${total} محاضرة تمت مشاهدتها` : 'لا توجد محاضرات بعد'}</span>
+      <div class="mc-where">
+        <small>${!list.length ? 'لا توجد محاضرات بعد' : next ? (started ? 'وقفت عند' : 'ابدأ من') : 'أنهيت كل المحاضرات 🎉'}</small>
+        ${next ? `<b class="i18n-skip">${escapeHtml(next.title)}</b><span>${escapeHtml(SECTION_LABELS[next.section] || '')}</span>` : ''}
       </div>
-      <div class="my-course-actions">
-        <span class="btn teal small">عرض المحاضرات</span>
+      <p class="mc-count">${done} من ${list.length} محاضرة · ${escapeHtml(major)}</p>
+      <div class="mc-actions">
+        ${next ? `<a href="/course/${c.id}" class="ab-btn main" data-resume-lecture="${next.id}">${started ? 'أكمل من حيث توقفت' : 'ابدأ الدراسة'}</a>` : ''}
+        <a href="/course/${c.id}" class="ab-btn">كل المحاضرات</a>
       </div>
-    </a>`;
+    </article>`;
   }).join('');
 
   return `
   <section class="section">
-    <div class="container">
-      <div style="margin-bottom:18px;"><a href="/student-space" class="btn small">→ العودة إلى مساحة الطالب</a></div>
-      <div class="toolbar"><h2>دوراتي</h2></div>
-      ${courses.length ? `<div class="my-course-list">${rows}</div>` : `<div class="empty-state"><h3>لا توجد كورسات مفعّلة بعد</h3><p>تواصل مع الإدارة لتفعيل الدورات التي تحتاجها.</p></div>`}
+    <div class="container ab">
+      <div class="mc-head"><h1>دوراتي</h1><a href="/student-space" class="ab-btn">مساحة الطالب</a></div>
+      ${courses.length ? `<div class="mc-grid">${cards}</div>` : `<div class="empty-state"><h3>لا توجد كورسات مفعّلة بعد</h3><p>تواصل مع الإدارة لتفعيل الدورات التي تحتاجها.</p></div>`}
     </div>
   </section>
   `;
