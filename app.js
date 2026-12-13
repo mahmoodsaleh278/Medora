@@ -1831,7 +1831,7 @@ function studentStatsHtml(s){
   /* مربع كبير يسار + أربع مربعات يمين */
   const lecPct = s.totalLectures ? Math.min(100, Math.round(s.lecturesDone / s.totalLectures * 100)) : 0;
   const cards = `<div class="st-bento">
-    ${card('🎬', s.lecturesDone, 'محاضرة منجزة', s.totalLectures ? `من أصل ${s.totalLectures} (${lecPct}%)` : '')}
+    ${card('🎬', s.lecturesDone, 'محاضرة منجزة', s.totalLectures ? `من أصل ${s.totalLectures} (${lecPct}%)<i class="st-mini"><i style="width:${lecPct}%"></i></i>` : '')}
     ${card('📝', s.firstTotal, 'سؤال مختلف تم حلّه', s.attemptsTotal > s.firstTotal ? `${s.attemptsTotal} محاولة بالمجموع` : '')}
     ${card('🏆', s.examAvg === null ? '—' : s.examAvg + '%', 'متوسط الاختبارات', s.exams.length ? `${s.exams.length} اختبار مسلَّم${s.examsPending ? `، ${s.examsPending} بانتظار النتيجة` : ''}` : 'لم تسلّم أي اختبار بعد')}
     ${card('📄', s.sumTotal, 'ملخص', s.sumTotal ? `${s.sumManual} كتبتها بنفسك${s.sumAi ? ` + ${s.sumAi} بالذكاء الاصطناعي` : ''}` : 'لم تضف ملخصات بعد')}
@@ -1971,6 +1971,33 @@ function injectStudentStatsStyles(){
     .st-day.top .st-day-track i{ background:var(--teal); }
     .st-day.top em{ color:var(--teal); }
     .st-day span{ font-size:11.5px; font-weight:700; white-space:nowrap; }
+    /* ====== التصميم الجديد: نفس هوية بطاقة «إحصائياتي» ====== */
+    #studentStatsBody{ --st-dark:#0b2f3a; --st-mint:#5fe0d0; --st-gold:#ffc857; }
+    #studentStatsBody .st-intro{ background:var(--st-dark); border-radius:28px; }
+    #studentStatsBody .st-streak{ background:var(--st-gold); color:var(--st-dark); border-radius:22px; }
+    #studentStatsBody .st-streak b{ font-size:34px; }
+    #studentStatsBody .st-card{ border-radius:24px; border-width:1.5px; }
+    #studentStatsBody .st-card .st-ic{ width:46px; height:46px; border-radius:16px; display:flex; align-items:center; justify-content:center; background:color-mix(in srgb, var(--tone, #1f7a8c) 18%, transparent); margin-bottom:6px; }
+    #studentStatsBody .st-card b{ font-size:38px; font-weight:800; }
+    #studentStatsBody .st-bento > :nth-child(2){ --tone:#7c5cd6; }
+    #studentStatsBody .st-bento > :nth-child(3){ --tone:#d99a16; }
+    #studentStatsBody .st-bento > :nth-child(4){ --tone:#d65c7a; }
+    #studentStatsBody .st-mini{ display:block; height:8px; margin-top:8px; border-radius:99px; overflow:hidden; background:color-mix(in srgb, var(--muted) 20%, transparent); }
+    #studentStatsBody .st-mini i{ display:block; height:100%; background:#1f7a8c; border-radius:99px; }
+    #studentStatsBody .st-big{ background:var(--st-dark); border-color:var(--st-dark); color:#fff; box-shadow:0 14px 34px rgba(11,47,58,.28); }
+    #studentStatsBody .st-big small{ color:#b9dbe2; font-size:13px; }
+    #studentStatsBody .st-ring{ width:190px; height:190px; background:radial-gradient(closest-side, var(--st-dark) 74%, transparent 75%), conic-gradient(var(--st-mint) calc(var(--p) * 1%), rgba(255,255,255,.14) 0); }
+    #studentStatsBody .st-ring b{ color:#fff; font-size:46px; }
+    #studentStatsBody .st-two > .st-panel{ border-radius:28px; }
+    #studentStatsBody .st-insights{ padding:0; }
+    #studentStatsBody .st-insights li{ border-radius:18px; }
+    #studentStatsBody .st-row-top b{ font-size:17px; }
+    #studentStatsBody .st-track{ height:14px; }
+    #studentStatsBody .st-days{ height:240px; }
+    #studentStatsBody .st-day em{ font-size:14px; }
+    #studentStatsBody .st-day-track i{ background:#2bb3a5; border-radius:99px; }
+    #studentStatsBody .st-day.top .st-day-track i{ background:var(--st-gold); }
+    #studentStatsBody .st-day.top em{ color:inherit; }
     @media (max-width:760px){
       .st-bento{ grid-template-columns:1fr 1fr; grid-template-areas:"big big" "a b" "c d"; }
       .st-insights, .st-two{ grid-template-columns:minmax(0,1fr); }
