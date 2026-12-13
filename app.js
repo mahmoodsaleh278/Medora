@@ -6298,13 +6298,7 @@ function injectLoginStyles(){
   const el = document.createElement('style');
   el.id = 'loginStyles';
   el.textContent = `
-    .ab.lg{ grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)); gap:0; max-width:920px; margin:0 auto; background:var(--ab-card); border:1.5px solid var(--ab-line); border-radius:32px; overflow:hidden; }
-    .lg-side{ background:#14606f; color:#fff; padding:clamp(24px,4vw,44px); display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; gap:12px; }
-    .lg-side img{ width:76px; height:76px; border-radius:24px; object-fit:cover; background:#fff; }
-    .lg-side b{ font-size:24px; letter-spacing:2px; }
-    .lg-side p{ font-size:13.5px; opacity:.9; }
-    .lg-side .ab-pulse{ width:min(280px,100%); margin:0; }
-    .lg-side .ab-pulse path{ stroke:#5fe0d0; }
+    .ab.lg{ grid-template-columns:minmax(0,1fr); gap:0; max-width:460px; margin:0 auto; background:var(--ab-card); border:1.5px solid var(--ab-line); border-radius:32px; overflow:hidden; }
     .lg-main{ padding:clamp(22px,4vw,40px); min-width:0; }
     .ab .lg-main h2{ font-size:24px; margin-bottom:4px; }
     .lg-sub{ font-size:13px; opacity:.75; margin-bottom:18px; }
@@ -6327,12 +6321,6 @@ function pageLogin(){
   <section class="section">
     <div class="container">
     <div class="ab lg">
-      <div class="lg-side">
-        <img src="${MEDORA_LOGO_SM}" alt="">
-        <b>MEDORA</b>
-        <svg class="ab-pulse" viewBox="0 0 440 48" aria-hidden="true"><path pathLength="1" d="M4 26H150l12-8 12 8h16l10 16 16-38 16 32 10-10h24q14-18 28 0H436"/></svg>
-        <p>منصة طلاب التمريض وطب الأسنان</p>
-      </div>
       <div class="lg-main">
         ${peekAfterLoginRoute() ? `<div class="form-msg ok" style="margin-bottom:14px;">📝 سجّل الدخول (أو أنشئ حسابًا) وسنرجعك مباشرة إلى الاختبار.</div>` : ''}
         <h2>${authMode==='login' ? 'تسجيل الدخول' : 'إنشاء حساب جديد'}</h2>
