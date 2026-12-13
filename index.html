@@ -78,6 +78,40 @@
      تُستخدم فعليًا (عبر ensureXlsxLib/ensureHtml2PdfLib/ensureTusLib)، فيخف حجم
      أول تحميل بشكل ملموس لكل الطلاب اللي أصلاً ما بيستخدموها. -->
 <link rel="stylesheet" href="/styles.css?v=10">
+<style>
+/* ====== هيدر الموبايل والتابلت ====== */
+@media (max-width:1100px){
+  header .nav-wrap{ position:relative; display:flex; flex-wrap:nowrap; align-items:center; gap:6px; padding:10px 12px; box-sizing:border-box; max-width:100%; }
+  header .brand{ display:flex; align-items:center; gap:8px; min-width:0; margin-inline-end:auto; }
+  header .brand img{ width:36px; height:36px; flex:none; border-radius:12px; object-fit:cover; }
+  header .brand .wordmark{ font-size:17px; white-space:nowrap; }
+
+  header .nav-actions{ display:flex; align-items:center; gap:6px; flex:none; margin:0; order:2; }
+  header .icon-toggle{ position:relative; display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; min-width:40px; padding:0; margin:0; flex:none; box-sizing:border-box; border-radius:14px; font-size:17px; overflow:visible; }
+  header .notif-badge{ position:absolute; top:-3px; inset-inline-end:-3px; }
+
+  header .nav-cta{ display:flex; align-items:center; gap:6px; margin:0; }
+  header .nav-cta .user-pill{ display:inline-flex; align-items:center; gap:4px; height:40px; padding:0 8px; box-sizing:border-box; white-space:nowrap; }
+  header .nav-cta .user-pill > span:not(.admin-tag){ display:none; }
+  header .nav-cta .user-pill-avatar{ width:28px; height:28px; border-radius:50%; object-fit:cover; }
+  header .nav-cta .btn{ height:40px; padding:0 10px; margin:0; white-space:nowrap; font-size:12.5px; }
+
+  header .mobile-toggle{ display:inline-flex; align-items:center; justify-content:center; order:3; flex:none; width:40px; height:40px; padding:0; margin:0; cursor:pointer; font-size:20px; border-radius:14px; border:1.5px solid var(--border); background:var(--card); color:var(--text); }
+
+  header nav.links{ display:none; position:absolute; top:100%; left:8px; right:8px; width:auto; margin:0; padding:10px; flex-direction:column; align-items:stretch; gap:4px; background:var(--card); border:1.5px solid var(--border); border-radius:22px; box-shadow:0 18px 40px rgba(0,0,0,.18); max-height:calc(100vh - 90px); max-height:calc(100dvh - 90px); overflow-y:auto; box-sizing:border-box; transform:none; opacity:1; visibility:visible; z-index:1000; }
+  header nav.links.open{ display:flex; }
+  header nav.links a{ display:block; flex:none; padding:13px 16px; border-radius:14px; text-align:start; color:var(--text); }
+  header nav.links a.active{ background:#1f7a8c; color:#fff; }
+  header nav.links a.hidden{ display:none !important; }
+
+  /* قائمة الإشعارات بعرض الشاشة تحت الهيدر */
+  header .notif-wrap{ position:static; }
+  header .notif-panel{ position:absolute; top:100%; left:8px; right:8px; width:auto; min-width:0; max-width:none; max-height:70vh; max-height:70dvh; overflow-y:auto; box-sizing:border-box; z-index:1001; }
+}
+@media (max-width:370px){
+  header .brand .wordmark{ display:none; }
+}
+</style>
 </head>
 <body class="notranslate" translate="no">
 
@@ -168,6 +202,6 @@
 
 <div id="modalRoot"></div>
 
-<script src="/app.js?v=10" defer></script>
+<script src="/app.js?v=11" defer></script>
 </body>
 </html>
