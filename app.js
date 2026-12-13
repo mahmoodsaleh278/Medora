@@ -16110,7 +16110,21 @@ document.body.addEventListener('click', (e)=>{
   const notifBtn = document.getElementById('notifBtn');
   const notifPanel = document.getElementById('notifPanel');
   const notifBadge = document.getElementById('notifBadge');
-  notifBtn.addEventListener('click', (e)=>{
+  /* إصلاح الهواتف: الزر ما ينضغط بالهيدر، وقائمة الإشعارات تبقى كاملة داخل الشاشة */
+notifBtn.style.flexShrink = '0';
+function fitNotifPanel(){
+  notifPanel.style.translate = '';
+  notifPanel.style.boxSizing = 'border-box';
+  notifPanel.style.maxWidth = 'calc(100vw - 16px)';
+  if(!notifPanel.classList.contains('open')) return;
+  const r = notifPanel.getBoundingClientRect();
+  const width = document.documentElement.clientWidth;
+  const shift = r.left < 8 ? 8 - r.left : (r.right > width - 8 ? width - 8 - r.right : 0);
+  if(shift) notifPanel.style.translate = `${shift}px 0`;
+}
+notifBtn.addEventListener('click', ()=> setTimeout(fitNotifPanel, 300));
+window.addEventListener('resize', fitNotifPanel);
+notifBtn.addEventListener('click', (e)=>{
     e.stopPropagation();
     notifPanel.classList.toggle('open');
     notifBadge.style.display = 'none';
