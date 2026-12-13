@@ -6309,6 +6309,7 @@ function injectLoginStyles(){
     .lg-pass input{ padding-inline-end:52px !important; }
     .lg-eye{ position:absolute; inset-inline-end:6px; top:50%; transform:translateY(-50%); width:40px; height:40px; border:0; background:none; cursor:pointer; font-size:18px; }
     .lg-submit{ width:100%; border:0; cursor:pointer; font-family:inherit; font-weight:700; font-size:15px; padding:15px; border-radius:99px; background:var(--ab-ac); color:#fff; }
+    .lg-submit:disabled{ opacity:.65; cursor:not-allowed; pointer-events:none; }
     :is(.lg-main input,.lg-main select,.lg-submit,.lg-eye):focus-visible{ outline:3px solid var(--ab-ac); outline-offset:2px; }
   `;
   document.head.appendChild(el);
