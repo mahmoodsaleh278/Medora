@@ -3392,7 +3392,52 @@ function pageAiSummary(){
 /* =========================================================
    PAGE: COURSE DETAIL (lectures)
    ========================================================= */
+function injectCourseDetailStyles(){
+  if(document.getElementById('courseDetailStyles')) return;
+  const el = document.createElement('style');
+  el.id = 'courseDetailStyles';
+  el.textContent = `
+    .cd{ --c-bg:#eaf5f8; --c-ink:#0f4c5c; --c-ac:#1f7a8c; --c-card:#fff; --c-line:#d3e6eb; font-family:'Alexandria','Readex Pro',inherit,sans-serif; }
+    body.dark .cd{ --c-bg:#0f1f26; --c-ink:#d9f1f6; --c-ac:#35a9c0; --c-card:#15262e; --c-line:#24414c; }
+    .cd .course-hero-banner{ background:#14606f; color:#fff; border-radius:28px; overflow:hidden; }
+    .cd .course-hero-banner :is(h1,p,.course-uni,.course-detail-meta,.chip){ color:#fff; }
+    .cd .course-hero-banner .chip{ background:rgba(255,255,255,.16); border-color:transparent; }
+    .cd .course-detail-meta{ display:flex; flex-wrap:wrap; gap:8px; }
+    .cd .course-detail-meta span{ background:rgba(255,255,255,.16); border-radius:99px; padding:7px 14px; }
+    .cd .course-hero-banner-inner{ padding:24px; }
+    .cd :is(.section-group-summary,.lecture-row-summary){ display:flex; align-items:center; gap:12px; list-style:none; cursor:pointer; }
+    .cd :is(.section-group-summary,.lecture-row-summary)::-webkit-details-marker{ display:none; }
+    .cd :is(.section-num-badge,.lecture-num){ flex:none; width:40px; height:40px; display:flex; align-items:center; justify-content:center; }
+    .cd :is(.section-group-title,.lecture-row-main){ flex:1; min-width:0; }
+    .cd :is(.section-group-summary h3,.section-group-summary p,.lecture-row-summary h4){ margin:0; }
+    .cd .lecture-toggle-icon{ flex:none; }
+    .cd :is(.section-group-content,.lecture-row-content){ padding:12px; }
+    .cd .course-side-card{ padding:20px; margin-bottom:12px; }
+    .cd-progress{ background:var(--c-card); border:1.5px solid var(--c-line); border-radius:24px; padding:18px 20px; margin:14px 0; }
+    .cd-progress > div:first-child{ display:flex; justify-content:space-between; color:var(--c-ink); }
+    .cd-track{ height:12px; border-radius:99px; background:var(--c-bg); margin:10px 0 8px; overflow:hidden; }
+    .cd-track i{ display:block; height:100%; border-radius:99px; background:var(--c-ac); }
+    .cd-progress small{ opacity:.75; }
+    .cd .section-group{ background:var(--c-card); border:1.5px solid var(--c-line); border-radius:24px; overflow:hidden; margin-bottom:12px; }
+    .cd .section-group-summary{ padding:16px; flex-wrap:wrap; }
+    .cd .section-num-badge{ background:var(--c-ac); color:#fff; border-radius:16px; }
+    .cd .section-group[open] > summary{ background:var(--c-bg); }
+    .cd .lecture-row{ background:var(--c-card); border:1.5px solid var(--c-line); border-radius:18px; overflow:hidden; margin-bottom:8px; }
+    .cd .lecture-row-summary{ min-height:52px; padding:12px; }
+    .cd .lecture-num{ flex:none; background:var(--c-bg); color:var(--c-ink); border-radius:14px; }
+    .cd .lecture-num svg{ width:16px; height:16px; }
+    .cd .lecture-row.watched{ border-color:#2a9d6f; }
+    .cd .lecture-row.watched .lecture-num{ background:#2a9d6f; color:#fff; }
+    .cd .lecture-row.locked .lecture-num{ opacity:.6; }
+    .cd .lecture-action-btn{ border-radius:16px; min-height:52px; }
+    .cd .lecture-lock-msg{ border-radius:16px; }
+    .cd .course-side-card{ background:var(--c-card); border:1.5px solid var(--c-line); border-radius:24px; }
+  `;
+  document.head.appendChild(el);
+}
+
 function pageCourseDetail(courseId){
+  injectCourseDetailStyles();
   const course = state.courses.find(c=>c.id===courseId);
   const isAdmin = state.session && state.session.type === 'admin';
   const isOwnerTeacher = isCourseOwnerTeacher(course);
@@ -3442,7 +3487,7 @@ function pageCourseDetail(courseId){
     return `
     <details data-keep-open="lec:${l.id}" class="lecture-row ${unlocked?'':'locked'} ${watched?'watched':''} ${l.hidden?'lecture-hidden':''}">
       <summary class="lecture-row-summary">
-        <div class="lecture-num">${watched ? '✓' : (i+1)}</div>
+        <div class="lecture-num">${watched ? '✓' : (unlocked ? (i+1) : ICONS.lock)}</div>
         <div class="lecture-row-main">
           <h4>${escapeHtml(l.title)}</h4>
         </div>
@@ -3580,9 +3625,20 @@ function pageCourseDetail(courseId){
     </div>`;
   })() : '';
 
+  /* تقدّم الطالب: من المحاضرات المفتوحة له فقط */
+  const openLectures = state.session && state.session.type === 'student' ? lectures.filter(l=>sectionUnlocked(courseId, l.section)) : [];
+  const doneCount = openLectures.filter(l=>isLectureWatched(l.id)).length;
+  const percent = openLectures.length ? Math.round(doneCount / openLectures.length * 100) : 0;
+  const progressHtml = openLectures.length ? `
+      <div class="cd-progress">
+        <div><b>تقدّمك في المادة</b><strong>${percent}%</strong></div>
+        <div class="cd-track" role="progressbar" aria-label="تقدّمك في المادة" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><i style="width:${percent}%"></i></div>
+        <small>شاهدت ${doneCount} من ${openLectures.length} محاضرة مفتوحة لك</small>
+      </div>` : '';
+
   return `
   <section class="section">
-    <div class="container">
+    <div class="container cd">
       <div class="breadcrumb"><a href="/courses">الدورات</a> / <span class="i18n-skip">${escapeHtml(course.title)}</span></div>
 
       <div class="course-hero-banner">
@@ -3600,6 +3656,8 @@ function pageCourseDetail(courseId){
           </div>
         </div>
       </div>
+
+      ${progressHtml}
 
       <div class="course-detail-layout">
         <div class="course-detail-main">
