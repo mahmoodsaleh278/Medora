@@ -6234,15 +6234,51 @@ function pageTerms(){
    PAGE: STUDENT LOGIN / REGISTER
    ========================================================= */
 let authMode = 'login';
+function injectLoginStyles(){
+  injectAboutStyles();
+  if(document.getElementById('loginStyles')) return;
+  const el = document.createElement('style');
+  el.id = 'loginStyles';
+  el.textContent = `
+    .ab.lg{ grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)); gap:0; max-width:920px; margin:0 auto; background:var(--ab-card); border:1.5px solid var(--ab-line); border-radius:32px; overflow:hidden; }
+    .lg-side{ background:#14606f; color:#fff; padding:clamp(24px,4vw,44px); display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; gap:12px; }
+    .lg-side img{ width:76px; height:76px; border-radius:24px; object-fit:cover; background:#fff; }
+    .lg-side b{ font-size:24px; letter-spacing:2px; }
+    .lg-side p{ font-size:13.5px; opacity:.9; }
+    .lg-side .ab-pulse{ width:min(280px,100%); margin:0; }
+    .lg-side .ab-pulse path{ stroke:#5fe0d0; }
+    .lg-main{ padding:clamp(22px,4vw,40px); min-width:0; }
+    .ab .lg-main h2{ font-size:24px; margin-bottom:4px; }
+    .lg-sub{ font-size:13px; opacity:.75; margin-bottom:18px; }
+    .lg-main .field{ margin-bottom:14px; }
+    .lg-main .field label{ display:block; font-size:13px; font-weight:700; margin-bottom:6px; }
+    .lg-main .field input,.lg-main .field select{ width:100%; box-sizing:border-box; font-family:inherit; font-size:16px; padding:13px 16px; border-radius:16px; border:1.5px solid var(--ab-line); background:var(--ab-bg); color:var(--ab-txt); }
+    .lg-pass{ position:relative; }
+    .lg-pass input{ padding-inline-end:52px !important; }
+    .lg-eye{ position:absolute; inset-inline-end:6px; top:50%; transform:translateY(-50%); width:40px; height:40px; border:0; background:none; cursor:pointer; font-size:18px; }
+    .lg-submit{ width:100%; border:0; cursor:pointer; font-family:inherit; font-weight:700; font-size:15px; padding:15px; border-radius:99px; background:var(--ab-ac); color:#fff; }
+    :is(.lg-main input,.lg-main select,.lg-submit,.lg-eye):focus-visible{ outline:3px solid var(--ab-ac); outline-offset:2px; }
+  `;
+  document.head.appendChild(el);
+}
+
 function pageLogin(){
   if(state.session) return `<section class="section"><div class="container"><div class="empty-state"><h3>أنت مسجّل الدخول بالفعل</h3><p>يمكنك تصفّح الدورات وبنك الأسئلة مباشرة.</p></div></div></section>`;
+  injectLoginStyles();
   return `
   <section class="section">
-    <div class="auth-wrap">
-      <div class="card-panel">
+    <div class="container">
+    <div class="ab lg">
+      <div class="lg-side">
+        <img src="${MEDORA_LOGO_SM}" alt="">
+        <b>MEDORA</b>
+        <svg class="ab-pulse" viewBox="0 0 440 48" aria-hidden="true"><path pathLength="1" d="M4 26H150l12-8 12 8h16l10 16 16-38 16 32 10-10h24q14-18 28 0H436"/></svg>
+        <p>منصة طلاب التمريض وطب الأسنان</p>
+      </div>
+      <div class="lg-main">
         ${peekAfterLoginRoute() ? `<div class="form-msg ok" style="margin-bottom:14px;">📝 سجّل الدخول (أو أنشئ حسابًا) وسنرجعك مباشرة إلى الاختبار.</div>` : ''}
         <h2>${authMode==='login' ? 'تسجيل الدخول' : 'إنشاء حساب جديد'}</h2>
-        <p class="sub">${authMode==='login' ? 'أدخل بياناتك للوصول إلى حسابك' : 'انضم إلى منصة MEDORA الآن'}</p>
+        <p class="lg-sub">${authMode==='login' ? 'أدخل بياناتك للوصول إلى حسابك' : 'انضم إلى منصة MEDORA الآن'}</p>
         <div id="authMsg"></div>
         <form id="authForm">
           ${authMode==='register' ? `<div class="field"><label>الاسم الكامل</label><input type="text" name="fullName" placeholder="مثال: سارة أحمد" required></div>` : ''}
@@ -6255,8 +6291,8 @@ function pageLogin(){
             ${MAJORS.map(m=>`<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}</option>`).join('')}
           </select></div>` : ''}
           <div class="field"><label>رقم الهاتف</label><input type="tel" name="phone" placeholder="مثال: 0791234567" style="direction:ltr; text-align:start;" required></div>
-          <div class="field"><label>كلمة المرور</label><input type="password" name="password" placeholder="••••••••" required></div>
-          <button type="submit" id="authSubmitBtn" class="btn solid" style="width:100%; justify-content:center;">${authMode==='login' ? 'دخول' : 'إنشاء الحساب'}</button>
+          <div class="field"><label>كلمة المرور</label><div class="lg-pass"><input type="password" name="password" placeholder="••••••••" required><button type="button" class="lg-eye" aria-label="إظهار أو إخفاء كلمة المرور" onclick="const i=this.previousElementSibling; i.type = i.type==='password' ? 'text' : 'password';">👁</button></div></div>
+          <button type="submit" id="authSubmitBtn" class="lg-submit">${authMode==='login' ? 'دخول' : 'إنشاء الحساب'}</button>
         </form>
         ${authMode==='register' ? `<p style="font-size:12px; color:var(--muted); text-align:center; margin-top:12px;">بإنشائك حسابًا فإنك توافق على <a href="/privacy" style="color:var(--teal); font-weight:700;">سياسة الخصوصية</a> و<a href="/terms" style="color:var(--teal); font-weight:700;">الشروط والأحكام</a> الخاصة بمنصة MEDORA.</p>` : ''}
         <div class="switch-row">${authMode==='login' ? `ليس لديك حساب؟ <button id="switchAuth">أنشئ حسابًا جديدًا</button>` : `لديك حساب بالفعل؟ <button id="switchAuth">سجّل الدخول</button>`}</div>
