@@ -8322,7 +8322,7 @@ Do NOT include any "source" or reference field anywhere.
 
 Rules:
 - Use **double asterisks** for bold, sparingly. In "warning" bold only the core rule or contrast (the key sentence). Elsewhere bold only the few most critical terms (key diagnosis, drug name, critical value, priority action): at most 5-8% of the text, never whole sentences or paragraphs.
-- Write in English. Be medically accurate; include normal ranges and doses only when you are certain.
+- Write in the same language as the questions (Arabic questions get an Arabic explanation, including section titles). Keep JSON keys in English. Be medically accurate; include normal ranges and doses only when you are certain.
 - Do not put any source or reference inside "explanation" and do not add a "source" field.
 - Length target: 250-500 words per explanation. Longer for core concepts, shorter for simple recall questions.
 - Exactly one correct answer. Keep the options in the order I gave.`;
@@ -8346,6 +8346,8 @@ function stripJsonFence(raw){
 })();
 function buildExplanationHtml(ex, options){
   const txt = v => escapeHtml(String(v ?? '').trim()).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+  const isAr = medoraIsArabic(JSON.stringify(ex));
+  const L = (en, ar) => isAr ? ar : en;
   const head = (title, color) => `<h4 style="color: ${color};">${title}</h4>`;
   const lines = v => [].concat(v ?? []).map(x => String(x ?? '').trim()).filter(Boolean);
   const paras = v => lines(v).map(x => `<div>${txt(x)}</div>`).join('');
@@ -8360,11 +8362,11 @@ function buildExplanationHtml(ex, options){
 
   /* 1) مربع التنبيه الأحمر (الرمز يُرسم بالـ CSS) */
   const wl = lines(ex.warning ?? ex.alert ?? ex.confusion);
-  if(wl.length) out += head('⚠️ Watch out — don\'t confuse', '#dc2626') + (wl.length > 1 ? list(wl) : `<div>${txt(wl[0])}</div>`);
+  if(wl.length) out += head(L('⚠️ Watch out — don\'t confuse', '⚠️ انتبه — لا تخلط'), '#dc2626') + (wl.length > 1 ? list(wl) : `<div>${txt(wl[0])}</div>`);
 
   /* 2) شرح المفهوم */
   const cl = lines(ex.concept ?? ex.topic ?? ex.background);
-  if(cl.length) out += head('📖 The concept', '#0d9488') + paras(cl);
+  if(cl.length) out += head(L('📖 The concept', '📖 شرح المفهوم'), '#0d9488') + paras(cl);
 
   /* 3) أقسام إضافية: نص + نقاط + خطوات مرقّمة + جداول */
   (Array.isArray(ex.sections) ? ex.sections : []).forEach(sec => {
@@ -8375,19 +8377,19 @@ function buildExplanationHtml(ex, options){
     const steps = lines(sec.steps);
     const tbls = tablesOf(sec);
     if(!title && !body.length && !items.length && !steps.length && !tbls.length) return;
-    out += head(txt(title || 'Details'), '#0d9488') + body.map(x => `<div>${txt(x)}</div>`).join('') + list(items, 'ul') + list(steps, 'ol')
+    out += head(txt(title || L('Details', 'تفاصيل')), '#0d9488') + body.map(x => `<div>${txt(x)}</div>`).join('') + list(items, 'ul') + list(steps, 'ol')
       + tbls.map(t => (t.title ? `<div><b>${txt(t.title)}</b></div>` : '') + tableHtml(t)).join('');
   });
 
   /* 4) الإجابة الصحيحة + سبب خطأ البقية */
-  if(ex.correct) out += head('✅ Why this is correct', '#0f9f6e') + paras(ex.correct);
-  const wrong = Object.entries(ex.wrong || {});
-  if(wrong.length) out += head('❌ Why the other options are wrong', '#dc2626') + `<ul>${wrong.map(([k, v]) => { const name = /^[A-E]$/i.test(k) ? (options[k.toUpperCase().charCodeAt(0) - 65] || k) : k; return `<li><b>${txt(name)}:</b> ${txt(v)}</li>`; }).join('')}</ul>`;
+  if(ex.correct) out += head(L('✅ Why this is correct', '✅ ليش هاي الإجابة صح'), '#0f9f6e') + paras(ex.correct);
+  const wrong = Object.entries(ex.wrong || {}).map(([k, v]) => { const i = 'أبجده'.indexOf(k.trim()); return [k.trim().length === 1 && i >= 0 ? 'ABCDE'[i] : k, v]; });
+  if(wrong.length) out += head(L('❌ Why the other options are wrong', '❌ ليش باقي الخيارات غلط'), '#dc2626') + `<ul>${wrong.map(([k, v]) => { const name = /^[A-E]$/i.test(k) ? (options[k.toUpperCase().charCodeAt(0) - 65] || k) : k; return `<li><b>${txt(name)}:</b> ${txt(v)}</li>`; }).join('')}</ul>`;
 
   /* 5) جدول أو أكثر */
   tablesOf(ex).forEach(t => {
     const h = tableHtml(t);
-    if(h) out += head('📊 ' + txt(t.title || 'Comparison'), '#2563eb') + h;
+    if(h) out += head('📊 ' + txt(t.title || L('Comparison', 'مقارنة')), '#2563eb') + h;
   });
 
   /* 6) نيمونيك: نص، أو قائمة، أو كائن {title, text, breakdown} */
@@ -8395,16 +8397,16 @@ function buildExplanationHtml(ex, options){
   if(mn){
     if(typeof mn === 'object' && !Array.isArray(mn)){
       const bd = lines(mn.breakdown ?? mn.items ?? mn.letters);
-      out += head('🧠 Mnemonic' + (mn.title ? ' — ' + txt(mn.title) : ''), '#7c3aed') + paras(mn.text ?? mn.phrase ?? mn.meaning) + list(bd);
+      out += head(L('🧠 Mnemonic', '🧠 طريقة للحفظ') + (mn.title ? ' — ' + txt(mn.title) : ''), '#7c3aed') + paras(mn.text ?? mn.phrase ?? mn.meaning) + list(bd);
     } else {
-      out += head('🧠 Mnemonic', '#7c3aed') + paras(mn);
+      out += head(L('🧠 Mnemonic', '🧠 طريقة للحفظ'), '#7c3aed') + paras(mn);
     }
   }
 
   /* 7) نصيحة امتحان / سريرية + الخلاصة (المصدر ينعرض فوق السؤال كوسم، مش داخل التفسير) */
   const pl = lines(ex.pearl ?? ex.tip ?? ex.nclex ?? ex.clinicalPearl);
-  if(pl.length) out += head('💡 Exam / clinical pearl', '#0284c7') + paras(pl);
-  if(ex.takeaway) out += head('🎯 Key point', '#d97706') + paras(ex.takeaway);
+  if(pl.length) out += head(L('💡 Exam / clinical pearl', '💡 نصيحة للامتحان'), '#0284c7') + paras(pl);
+  if(ex.takeaway) out += head(L('🎯 Key point', '🎯 الخلاصة'), '#d97706') + paras(ex.takeaway);
   return out;
 }
 
@@ -8429,7 +8431,9 @@ function parseQuestionsFromJson(text, maxOpts){
     let correct = options.findIndex(o => o.toLowerCase() === answer.toLowerCase());
     if(correct < 0){
       const m = answer.match(/^([A-Ea-e])\s*[).]?$/);
+      const ar = answer.match(/^([أإابجده])ـ?\s*[).\-]?$/);
       if(m) correct = m[1].toUpperCase().charCodeAt(0) - 65;
+      else if(ar) correct = 'أبجده'.indexOf(ar[1].replace(/[إا]/, 'أ'));
       else if(!answer && Number.isInteger(q.correctIndex)) correct = q.correctIndex;
     }
     /* حذف الترقيم (A) B) ...) فقط إذا كانت كل الخيارات مرقّمة بالترتيب */
@@ -16399,4 +16403,34 @@ function applyFontScale(size){
       document.body.prepend(b);
     });
   }
+})();
+
+/* ================= دعم الأسئلة العربية (اتجاه تلقائي RTL) =================
+   الأسئلة معروضة افتراضيًا من اليسار لليمين. هون أي نص أغلبه عربي بينقلب
+   لليمين تلقائيًا، والإنجليزي بيضل زي ما هو. */
+function medoraIsArabic(text){
+  const ar = (String(text || '').match(/[\u0621-\u064A]/g) || []).length;
+  /* مفاتيح JSON الإنجليزية ما بتنحسب */
+  const en = (String(text || '').replace(/"\w+"\s*:/g, '').match(/[A-Za-z]/g) || []).length;
+  return ar > 0 && ar >= en * 0.5;
+}
+(function(){
+  const SEL = '.q-text, .quiz-q-text, .q-options, .quiz-options, .q-explain-box, .rte-editor, [data-answer][dir], '
+    + '.imp-question, .imp-opt, .imp-explain, .eim-q, .eim-opt, .eim-exp, .match-left, .match-right, '
+    + 'input[name^="opt"], textarea[name="modelAnswer"], #writtenAnswerInput, .i18n-skip[dir="ltr"], .i18n-skip[style*="direction"]';
+  const st = document.createElement('style');
+  st.textContent = '[data-ar], [data-ar] .q-explain-body, [data-ar] th, [data-ar] td{ direction:rtl !important; text-align:right !important; }';
+  document.head.appendChild(st);
+
+  function fix(el){
+    const src = el.matches('.q-explain-box') ? el.querySelector('.q-explain-body') : el;
+    const text = ('value' in el && el.tagName !== 'BUTTON') ? el.value : (src && src.textContent);
+    el.toggleAttribute('data-ar', medoraIsArabic(text));
+  }
+  let queued = false;
+  function scan(){ queued = false; document.querySelectorAll(SEL).forEach(fix); }
+  function queue(){ if(!queued){ queued = true; requestAnimationFrame(scan); } }
+  new MutationObserver(queue).observe(document.body, { childList:true, subtree:true, characterData:true });
+  document.addEventListener('input', queue, true);
+  queue();
 })();
