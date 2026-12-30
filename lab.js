@@ -8,6 +8,7 @@ const css = `.lab-wrap{max-width:900px;margin:0 auto;padding:32px 16px}
 .lab-fig img{width:100%;min-height:200px;object-fit:contain;border-radius:10px;cursor:zoom-in;-webkit-touch-callout:none}
 .lab-wm{position:absolute;top:40%;left:0;right:0;text-align:center;transform:rotate(-20deg);pointer-events:none;color:rgba(255,255,255,.4);text-shadow:0 0 3px rgba(0,0,0,.5);font-weight:800}
 .lab-cap{white-space:pre-wrap}
+.lab-cap table{border-collapse:collapse;width:100%;white-space:normal}.lab-cap td{border:1px solid var(--border);padding:6px 10px}
 .lab-wrap textarea,.lab-wrap input[type=text],.lab-wrap select{width:100%;padding:10px;border:1.5px solid var(--border);border-radius:10px;font-family:inherit;background:var(--card);color:var(--text)}
 .lab-zoom{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.94);overflow:auto;display:flex;cursor:zoom-out}
 .lab-zoom img{margin:auto;max-width:100%;max-height:100%}`;
@@ -19,6 +20,10 @@ const isAdmin = () => !!(state.session && state.session.type === 'admin');
 const parts = route => route.split('?')[0].split('/').map(decodeURIComponent);
 const must = r => { if(r.error) throw r.error; return r.data; };
 let quiz = false, run = 0;
+/* نص عادي، والأسطر اللي بتبدأ وبتنتهي بـ | بتصير جدول */
+const fmt = text => e(text).replace(/(^\|.*\|[ \t\r]*(\n|$))+/gm, block => '<table>' + block.trim().split('\n')
+  .filter(l => !/^[|\s:-]+$/.test(l))
+  .map(l => '<tr>' + l.trim().slice(1, -1).split('|').map(c => `<td>${c.trim()}</td>`).join('') + '</tr>').join('') + '</table>');
 
 window.pageLab = () => `<div class="lab-wrap" id="labRoot"><span class="loading-dot"></span> جارِ التحميل...</div>`;
 
@@ -85,12 +90,13 @@ async function showTopic(root, course, topic, mine){
   root.innerHTML = `<div class="breadcrumb"><a href="/lab/${encodeURIComponent(topic.course_id)}">→ كل المواضيع</a></div>
   <h2>${e(topic.title)} (${imgs.length})</h2>
   ${admin ? `<div class="lab-box"><label>ارفع الصور (اختر كل صور الموضوع مرة وحدة)<input type="file" id="labFiles" accept="image/*" multiple></label><span id="labStatus"></span>
-    <details><summary>لصق الشروحات من Excel</summary><p>سطر لكل صورة: اسم الملف ثم Tab ثم الشرح (انسخ عمودين من Excel)</p><textarea id="labBulk" rows="6"></textarea><button class="btn teal small" id="labBulkSave">حفظ الشروحات</button></details></div>`
+    <details><summary>لصق الشروحات من Excel</summary><p>سطر لكل صورة: اسم الملف ثم Tab ثم الشرح (انسخ عمودين من Excel)</p><textarea id="labBulk" rows="6"></textarea><button class="btn teal small" id="labBulkSave">حفظ الشروحات</button></details>
+    <details><summary>استيراد الشرح من ملف JSON</summary><p>رقم n بالملف هو رقم الصورة بالصفحة. الشرح الموجود لنفس الرقم بينستبدل.</p><input type="file" id="labJson" accept=".json,application/json"></details></div>`
   : `<button class="btn teal" id="labQuiz">${quiz ? 'إظهار الشرح' : '🧠 اختبر حالك'}</button>`}
-  ${imgs.map((i, n) => `<div class="lab-box lab-fig" data-id="${i.id}"><small>${n + 1}${admin ? ' · ' + e(i.file_name) : ''}</small>
+  ${imgs.map(i => `<div class="lab-box lab-fig" data-id="${i.id}"><small>صورة ${i.position}${admin ? ' · ' + e(i.file_name) : ''}</small>
     <div style="position:relative"><img loading="lazy" draggable="false" src="${e(url[i.path])}" alt=""><div class="lab-wm">${e(who)}</div></div>
     ${admin ? `<textarea rows="3" placeholder="شرح الصورة">${e(i.caption)}</textarea><div class="lab-row"><span class="lab-saved"></span><button class="btn danger">حذف الصورة</button></div>`
-    : `${quiz ? '<button class="btn small lab-reveal">إظهار الجواب</button>' : ''}<div class="lab-cap ${quiz ? 'hidden' : ''}">${e(i.caption)}</div>`}
+    : `${quiz ? '<button class="btn small lab-reveal">إظهار الجواب</button>' : ''}<div class="lab-cap ${quiz ? 'hidden' : ''}">${fmt(i.caption)}</div>`}
   </div>`).join('')}`;
 
   root.querySelectorAll('.lab-fig img').forEach(img => {
@@ -137,6 +143,19 @@ async function showTopic(root, course, topic, mine){
       render();
     }catch(err){ alert(err.message); }
   };
+  root.querySelector('#labJson').onchange = async ev => {
+    try{
+      const items = JSON.parse(await ev.target.files[0].text());
+      if(!Array.isArray(items)) throw new Error('الملف لازم يكون قائمة [ ... ]');
+      const pairs = items.map(x => [imgs.find(i => i.position === x.n), x]);
+      const bad = pairs.filter(([img, x]) => !img || typeof x.caption !== 'string').map(([, x]) => x.n);
+      const good = pairs.filter(([img, x]) => img && typeof x.caption === 'string');
+      if(!confirm(`رح ينحفظ شرح ${good.length} صورة${bad.length ? `، وفي أرقام ما إلها صورة أو شرح: ${bad.join(', ')}` : ''}. متابعة؟`)) return;
+      for(const [img, x] of good) await save(img.id, x.caption);
+      render();
+    }catch(err){ alert('تعذّر الاستيراد: ' + err.message); }
+    finally{ ev.target.value = ''; }
+  };
   root.querySelector('#labFiles').onchange = async ev => {
     const input = ev.target, status = root.querySelector('#labStatus');
     const files = [...input.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -170,6 +189,5 @@ async function compress(file){
   let out = await to('image/webp');
   if(!out || out.type !== 'image/webp') out = await to('image/jpeg');
   return out;
-  
 }
 })();
