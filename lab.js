@@ -170,5 +170,6 @@ async function compress(file){
   let out = await to('image/webp');
   if(!out || out.type !== 'image/webp') out = await to('image/jpeg');
   return out;
+  
 }
 })();
