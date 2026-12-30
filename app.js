@@ -10489,6 +10489,8 @@ async function render(){
     html = pageCourseDetail(route.slice(7));
   } else if(route.startsWith('exam/')){
     html = pageExam(examIdFromRoute(route));
+  } else if(route === 'lab' || route.startsWith('lab/')){
+    html = pageLab();
   } else if(route.startsWith('hy/')){
     html = pageHighYield(hyIdFromRoute(route));
   } else if(route.startsWith('folder/')){
@@ -15333,6 +15335,7 @@ function bindPageEvents(route){
   if(route.startsWith('squad/')) bindSquadEvents(squadIdFromRoute(route));
   if(route.startsWith('exam/')) bindExamEvents(examIdFromRoute(route));
   if(route === 'admin-exams') bindAdminExamsEvents();
+  if(route === 'lab' || route.startsWith('lab/')) bindLabEvents(route);
   document.querySelectorAll('[data-self-enroll]').forEach(btn=>{
     btn.addEventListener('click', ()=> selfEnroll(btn.dataset.selfEnroll));
   });
