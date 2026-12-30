@@ -2170,6 +2170,9 @@ function renderNavState(){
   const analyticsLink = document.getElementById('navAnalyticsLink');
   const couponsLink = document.getElementById('navCouponsLink');
   const examsLink = document.getElementById('navExamsLink');
+  // صور اللاب: رابط القائمة للمشرف فقط (الطلاب بيدخلوا بالرابط المنسوخ)
+  const labLink = document.getElementById('navLabLink');
+  if(labLink) labLink.classList.toggle('hidden', !(state.session && state.session.type === 'admin'));
 
   if(state.session && state.session.type === 'student'){
     loginLink.classList.add('hidden');
