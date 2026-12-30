@@ -45,6 +45,10 @@ window.bindLabEvents = async function(route){
 };
 
 function showCourses(root){
+  if(!isAdmin()){
+    root.innerHTML = '<div class="empty-state"><h3>الصفحة غير متاحة</h3><p>افتح صور اللاب من الرابط اللي وصلك.</p></div>';
+    return;
+  }
   root.innerHTML = `<h2>🔬 صور اللاب</h2><div class="lab-list">${state.courses.map(c =>
     `<a class="lab-box" href="/lab/${encodeURIComponent(c.id)}"><b>${e(c.title)}</b><span>${e(c.university)}</span></a>`).join('')}</div>`;
 }
@@ -87,9 +91,9 @@ async function showTopic(root, course, topic, mine){
   const url = Object.fromEntries(signed.map(s => [s.path, s.signedUrl]));
   const who = state.session ? `${state.session.name} - ${state.session.phone || ''}` : 'MEDORA';
   const admin = isAdmin();
-  root.innerHTML = `<div class="breadcrumb"><a href="/lab/${encodeURIComponent(topic.course_id)}">→ كل المواضيع</a></div>
+  root.innerHTML = `${admin ? `<div class="breadcrumb"><a href="/lab/${encodeURIComponent(topic.course_id)}">→ كل المواضيع</a></div>` : ''}
   <h2>${e(topic.title)} (${imgs.length})</h2>
-  ${admin ? `<div class="lab-box"><label>ارفع الصور (اختر كل صور الموضوع مرة وحدة)<input type="file" id="labFiles" accept="image/*" multiple></label><span id="labStatus"></span>
+  ${admin ? `<button class="btn teal small" id="labCopyTopic">نسخ رابط هذا الموضوع</button><div class="lab-box"><label>ارفع الصور (اختر كل صور الموضوع مرة وحدة)<input type="file" id="labFiles" accept="image/*" multiple></label><span id="labStatus"></span>
     <details><summary>لصق الشروحات من Excel</summary><p>سطر لكل صورة: اسم الملف ثم Tab ثم الشرح (انسخ عمودين من Excel)</p><textarea id="labBulk" rows="6"></textarea><button class="btn teal small" id="labBulkSave">حفظ الشروحات</button></details>
     <details><summary>استيراد الشرح من ملف JSON</summary><p>رقم n بالملف هو رقم الصورة بالصفحة. الشرح الموجود لنفس الرقم بينستبدل.</p><input type="file" id="labJson" accept=".json,application/json"></details></div>`
   : `<button class="btn teal" id="labQuiz">${quiz ? 'إظهار الشرح' : '🧠 اختبر حالك'}</button>`}
@@ -113,6 +117,8 @@ async function showTopic(root, course, topic, mine){
     root.querySelectorAll('.lab-reveal').forEach(b => b.onclick = () => { b.nextElementSibling.classList.remove('hidden'); b.remove(); });
     return;
   }
+  root.querySelector('#labCopyTopic').onclick = () =>
+    prompt('رابط الموضوع:', `${location.origin}/lab/${encodeURIComponent(topic.course_id)}/${topic.id}`);
   const save = async (id, caption) => must(await supabaseClient.from('lab_images').update({ caption }).eq('id', id));
   root.querySelectorAll('.lab-fig').forEach(fig => {
     const img = imgs.find(i => i.id === fig.dataset.id), note = fig.querySelector('.lab-saved');
