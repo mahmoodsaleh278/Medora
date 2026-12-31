@@ -25,6 +25,24 @@ const fmt = text => e(text).replace(/(^\|.*\|[ \t\r]*(\n|$))+/gm, block => '<tab
   .filter(l => !/^[|\s:-]+$/.test(l))
   .map(l => '<tr>' + l.trim().slice(1, -1).split('|').map(c => `<td>${c.trim()}</td>`).join('') + '</tr>').join('') + '</table>');
 
+/* الشرح العربي بينحفظ بنفس حقل caption بعد سطر [AR]، فما بدنا تعديل على قاعدة البيانات */
+/* صور داخل الشرح: سطر بالشكل [img:المسار] */
+const IMG_TAG = /\[img:([^\]\n]+)\]/g;
+const refs = text => [...String(text || '').matchAll(IMG_TAG)].map(m => m[1].trim());
+async function uploadImg(topicId, file){
+  const blob = await compress(file);
+  const path = `${topicId}/${crypto.randomUUID()}.${blob.type.split('/')[1]}`;
+  must(await supabaseClient.storage.from(BUCKET).upload(path, blob, { contentType: blob.type }));
+  return path;
+}
+const joinCap = x => String(x.caption || '') + (x.caption_ar ? `\n[AR]\n${x.caption_ar}` : '');
+const capHtml = (text, url) => {
+  const rich = t => fmt(t).replace(IMG_TAG, (m, path) => url[path.trim()] ? `<img loading="lazy" draggable="false" src="${e(url[path.trim()])}" alt="">` : '');
+  const [en, ...rest] = String(text || '').split('[AR]');
+  const ar = rest.join('[AR]').trim();
+  return `<div dir="auto">${rich(en.trim())}</div>` + (ar ? `<details><summary class="btn small">اشرحلي بالعربي</summary><div dir="rtl">${rich(ar)}</div></details>` : '');
+};
+
 window.pageLab = () => `<div class="lab-wrap" id="labRoot"><span class="loading-dot"></span> جارِ التحميل...</div>`;
 
 window.bindLabEvents = async function(route){
@@ -48,7 +66,7 @@ const picker = id => `<label>المادة<select id="labCourse"><option value=""
   `<option value="${e(c.id)}" ${c.id === id ? 'selected' : ''}>${e(c.title)} — ${e(c.university)}</option>`).join('')}</select></label>`;
 const bindPicker = root => root.querySelector('#labCourse').onchange = ev =>
   navigate(ev.target.value ? `lab/${encodeURIComponent(ev.target.value)}` : 'lab');
-const SAMPLE = '[{"title":"العنوان","images":[{"file":"1.jpg","caption":"الشرح"}]}]';
+const SAMPLE = '[{"title":"العنوان","images":[{"file":"1.jpg","caption":"English","caption_ar":"شرح مختصر"}]}]';
 const fileKey = s => String(s).trim().toLowerCase().replace(/\.[a-z0-9]+$/, '');
 
 /* استيراد JSON + صور: بيعمل المواضيع حسب العناوين ويوزّع الصور والشرح عليها */
@@ -70,7 +88,11 @@ async function importJson(root, courseId, topics){
       const file = byName.get(fileKey(x.file));
       if(!file){ missing.push(x.file); return []; }
       used.add(file);
-      return [{ file, caption: String(x.caption || '') }];
+      for(const name of refs(x.caption + '\n' + (x.caption_ar || ''))){
+        const extra = byName.get(fileKey(name));
+        if(extra) used.add(extra); else missing.push(name);
+      }
+      return [{ file, caption: joinCap(x) }];
     }) }));
     const unused = files.filter(f => !used.has(f)).map(f => f.name);
     if(!confirm(`${plan.map(t => `• ${t.title}: ${t.images.length} صورة`).join('\n')}`
@@ -91,10 +113,13 @@ async function importJson(root, courseId, topics){
         if(have.has(file.name)) continue;
         status.textContent = `${t.title}: جارِ رفع ${file.name}... لا تسكر الصفحة`;
         try{
-          const blob = await compress(file);
-          const path = `${topic.id}/${crypto.randomUUID()}.${blob.type.split('/')[1]}`;
-          must(await supabaseClient.storage.from(BUCKET).upload(path, blob, { contentType: blob.type }));
-          must(await supabaseClient.from('lab_images').insert({ topic_id: topic.id, path, file_name: file.name, position: ++pos, caption }));
+          const path = await uploadImg(topic.id, file);
+          let text = caption;
+          for(const name of refs(caption)){
+            const extra = byName.get(fileKey(name));
+            if(extra) text = text.replace(`[img:${name}]`, `[img:${await uploadImg(topic.id, extra)}]`);
+          }
+          must(await supabaseClient.from('lab_images').insert({ topic_id: topic.id, path, file_name: file.name, position: ++pos, caption: text }));
           have.add(file.name);
         }catch(err){ console.error(err); failed.push(file.name); }
       }
@@ -147,8 +172,8 @@ function showTopics(root, course, courseId, topics){
   root.querySelectorAll('[data-del]').forEach(x => x.onclick = () => {
     if(!confirm('حذف الموضوع وكل صوره؟')) return;
     act(async () => {
-      const imgs = must(await supabaseClient.from('lab_images').select('path').eq('topic_id', x.dataset.del));
-      if(imgs.length) must(await supabaseClient.storage.from(BUCKET).remove(imgs.map(i => i.path)));
+      const imgs = must(await supabaseClient.from('lab_images').select('path,caption').eq('topic_id', x.dataset.del));
+      if(imgs.length) must(await supabaseClient.storage.from(BUCKET).remove(imgs.flatMap(i => [i.path, ...refs(i.caption)])));
       must(await supabaseClient.from('lab_topics').delete().eq('id', x.dataset.del));
     });
   });
@@ -156,7 +181,7 @@ function showTopics(root, course, courseId, topics){
 
 async function showTopic(root, course, topic, mine){
   const imgs = must(await supabaseClient.from('lab_images').select('*').eq('topic_id', topic.id).order('position'));
-  const signed = imgs.length ? must(await supabaseClient.storage.from(BUCKET).createSignedUrls(imgs.map(i => i.path), 14400)) : [];
+  const signed = imgs.length ? must(await supabaseClient.storage.from(BUCKET).createSignedUrls([...new Set(imgs.flatMap(i => [i.path, ...refs(i.caption)]))], 14400)) : [];
   if(mine !== run) return;
   const url = Object.fromEntries(signed.map(s => [s.path, s.signedUrl]));
   const who = state.session ? `${state.session.name} - ${state.session.phone || ''}` : 'MEDORA';
@@ -169,8 +194,8 @@ async function showTopic(root, course, topic, mine){
   : `<button class="btn teal" id="labQuiz">${quiz ? 'إظهار الشرح' : '🧠 اختبر حالك'}</button>`}
   ${imgs.map(i => `<div class="lab-box lab-fig" data-id="${i.id}"><small>صورة ${i.position}${admin ? ' · ' + e(i.file_name) : ''}</small>
     <div style="position:relative"><img loading="lazy" draggable="false" src="${e(url[i.path])}" alt=""><div class="lab-wm">${e(who)}</div></div>
-    ${admin ? `<textarea rows="3" placeholder="شرح الصورة">${e(i.caption)}</textarea><div class="lab-row"><span class="lab-saved"></span><button class="btn danger">حذف الصورة</button></div>`
-    : `${quiz ? '<button class="btn small lab-reveal">إظهار الجواب</button>' : ''}<div class="lab-cap ${quiz ? 'hidden' : ''}">${fmt(i.caption)}</div>`}
+    ${admin ? `<textarea rows="5" placeholder="شرح الصورة">${e(i.caption)}</textarea><label>أضف صورة للشرح<input type="file" class="lab-extra" accept="image/*"></label><details><summary>معاينة الشرح</summary>${capHtml(i.caption, url)}</details><div class="lab-row"><span class="lab-saved"></span><button class="btn danger">حذف الصورة</button></div>`
+    : `${quiz ? '<button class="btn small lab-reveal">إظهار الجواب</button>' : ''}<div class="lab-cap ${quiz ? 'hidden' : ''}">${capHtml(i.caption, url)}</div>`}
   </div>`).join('')}`;
 
   root.querySelectorAll('.lab-fig img').forEach(img => {
@@ -196,10 +221,19 @@ async function showTopic(root, course, topic, mine){
       try{ await save(img.id, ev.target.value); img.caption = ev.target.value; note.textContent = '✓ انحفظ'; }
       catch(err){ note.textContent = 'ما انحفظ: ' + err.message; }
     };
+    fig.querySelector('.lab-extra').onchange = async ev => {
+      try{
+        note.textContent = 'جارِ الرفع...';
+        const tag = `[img:${await uploadImg(topic.id, ev.target.files[0])}]`;
+        const [en, ...ar] = fig.querySelector('textarea').value.split('[AR]');
+        await save(img.id, [`${en.trimEnd()}\n${tag}\n`, ...ar].join('[AR]'));
+        render();
+      }catch(err){ note.textContent = 'ما انرفعت: ' + err.message; }
+    };
     fig.querySelector('.btn.danger').onclick = async () => {
       if(!confirm('حذف الصورة؟')) return;
       try{
-        must(await supabaseClient.storage.from(BUCKET).remove([img.path]));
+        must(await supabaseClient.storage.from(BUCKET).remove([img.path, ...refs(img.caption)]));
         must(await supabaseClient.from('lab_images').delete().eq('id', img.id));
         fig.remove();
       }catch(err){ alert(err.message); }
@@ -227,7 +261,7 @@ async function showTopic(root, course, topic, mine){
       const bad = pairs.filter(([img, x]) => !img || typeof x.caption !== 'string').map(([, x]) => x.n);
       const good = pairs.filter(([img, x]) => img && typeof x.caption === 'string');
       if(!confirm(`رح ينحفظ شرح ${good.length} صورة${bad.length ? `، وفي أرقام ما إلها صورة أو شرح: ${bad.join(', ')}` : ''}. متابعة؟`)) return;
-      for(const [img, x] of good) await save(img.id, x.caption);
+      for(const [img, x] of good) await save(img.id, joinCap(x));
       render();
     }catch(err){ alert('تعذّر الاستيراد: ' + err.message); }
     finally{ ev.target.value = ''; }
