@@ -48,13 +48,20 @@ window.pageLab = () => `<div class="lab-wrap" id="labRoot"><span class="loading-
 window.bindLabEvents = async function(route){
   const root = document.getElementById('labRoot'), mine = ++run;
   const [, courseId, topicId] = parts(route);
+  if(!state.session){
+    if(courseId) sessionStorage.setItem('labReturn', route);
+    root.innerHTML = '<div class="empty-state"><h3>سجّل دخولك أولاً</h3><p>صور اللاب متاحة للمسجّلين فقط.</p><a class="btn solid" href="/login">تسجيل الدخول</a></div>';
+    return;
+  }
   try{
     if(!courseId) return showCourses(root);
     const course = state.courses.find(c => c.id === courseId);
     const topics = must(await supabaseClient.from('lab_topics').select('*').eq('course_id', courseId).order('created_at'));
     if(mine !== run) return;
-    const topic = topicId && topics.find(t => t.id === topicId);
-    if(topic) await showTopic(root, course, topic, mine);
+    const ids = (topicId || '').split(',');
+    const chosen = topics.filter(t => ids.includes(t.id) && (t.is_free || isAdmin() || isEnrolled(courseId)));
+    if(chosen.length) await showTopic(root, course, chosen, mine);
+    else if(!isAdmin()) await showStudentList(root, course, courseId, topics, mine);
     else showTopics(root, course, courseId, topics);
   }catch(err){
     console.error(err);
@@ -66,7 +73,7 @@ const picker = id => `<label>المادة<select id="labCourse"><option value=""
   `<option value="${e(c.id)}" ${c.id === id ? 'selected' : ''}>${e(c.title)} — ${e(c.university)}</option>`).join('')}</select></label>`;
 const bindPicker = root => root.querySelector('#labCourse').onchange = ev =>
   navigate(ev.target.value ? `lab/${encodeURIComponent(ev.target.value)}` : 'lab');
-const SAMPLE = '[{"title":"العنوان","images":[{"file":"1.jpg","caption":"English","caption_ar":"شرح مختصر"}]}]';
+const SAMPLE = '[{"title":"العنوان الكبير","subtitle":"العنوان الفرعي","images":[{"file":"1.jpg","caption":"English","caption_ar":"شرح مختصر"}]}]';
 const fileKey = s => String(s).trim().toLowerCase().replace(/\.[a-z0-9]+$/, '');
 
 /* استيراد JSON + صور: بيعمل المواضيع حسب العناوين ويوزّع الصور والشرح عليها */
@@ -84,7 +91,7 @@ async function importJson(root, courseId, topics){
     const files = [...root.querySelector('#labImportFiles').files];
     const byName = new Map(files.map(f => [fileKey(f.name), f]));
     const missing = [], used = new Set();
-    const plan = list.map(t => ({ title: String(t.title).trim(), images: t.images.flatMap(x => {
+    const plan = list.map(t => ({ title: [t.title, t.subtitle].map(v => String(v || '').trim()).filter(Boolean).join(' :: '), images: t.images.flatMap(x => {
       const file = byName.get(fileKey(x.file));
       if(!file){ missing.push(x.file); return []; }
       used.add(file);
@@ -139,12 +146,44 @@ function showCourses(root){
   bindPicker(root);
 }
 
+/* "العنوان الكبير :: العنوان الفرعي" */
+const splitTitle = title => { const [main, ...sub] = String(title).split('::'); return [main.trim(), sub.join('::').trim() || main.trim()]; };
+
+async function showStudentList(root, course, courseId, topics, mine){
+  const count = {};
+  for(let from = 0; topics.length; from += 1000){
+    const rows = must(await supabaseClient.from('lab_images').select('topic_id').in('topic_id', topics.map(t => t.id)).order('id').range(from, from + 999));
+    rows.forEach(r => count[r.topic_id] = (count[r.topic_id] || 0) + 1);
+    if(rows.length < 1000) break;
+  }
+  if(mine !== run) return;
+  const groups = new Map();
+  topics.forEach(t => { const [main, sub] = splitTitle(t.title); if(!groups.has(main)) groups.set(main, []); groups.get(main).push({ ...t, sub }); });
+  const open = t => t.is_free || isEnrolled(courseId);
+  root.innerHTML = `<h2>🔬 ${e(course ? course.title : 'صور اللاب')}</h2>
+  ${[...groups].map(([main, subs]) => `<details class="lab-box" style="display:block;margin-top:12px">
+    <summary style="cursor:pointer"><b>${e(main)}</b> — ${subs.reduce((n, t) => n + (count[t.id] || 0), 0)} سلايد</summary>
+    <label style="display:block;margin-top:12px"><input type="checkbox" class="lab-all"> <b>تحديد الكل</b></label>
+    ${subs.map(t => `<label style="display:block;margin-top:8px"><input type="checkbox" class="lab-pick" value="${t.id}" ${open(t) ? '' : 'disabled'}> ${open(t) ? '' : '🔒 '}${e(t.sub)} (${count[t.id] || 0})</label>`).join('')}
+  </details>`).join('') || '<div class="empty-state">لا توجد مواضيع بعد</div>'}
+  ${topics.some(t => !open(t)) ? `<p><a href="/course/${encodeURIComponent(courseId)}">🔒 سجّل بالمادة لفتح المقفول</a></p>` : ''}
+  <button class="btn teal solid" id="labStart" style="margin-top:16px" disabled>ابدأ الدراسة</button>`;
+  const start = root.querySelector('#labStart');
+  const picked = () => [...root.querySelectorAll('.lab-pick:checked')].map(x => x.value);
+  root.onchange = ev => {
+    if(ev.target.classList.contains('lab-all'))
+      ev.target.closest('details').querySelectorAll('.lab-pick:not(:disabled)').forEach(x => x.checked = ev.target.checked);
+    start.disabled = !picked().length;
+  };
+  start.onclick = () => navigate(`lab/${encodeURIComponent(courseId)}/${picked().join(',')}`);
+}
+
 function showTopics(root, course, courseId, topics){
   const open = t => t.is_free || isAdmin() || isEnrolled(courseId);
   const base = `/lab/${encodeURIComponent(courseId)}`;
   root.innerHTML = `<h2>🔬 ${e(course ? course.title : 'صور اللاب')}</h2>
   ${isAdmin() ? `<div class="lab-box">${picker(courseId)}
-    <div class="lab-row"><input type="text" id="labNew" placeholder="اسم الموضوع الجديد" style="flex:1"><button class="btn solid" id="labAdd">إضافة موضوع</button></div>
+    <div class="lab-row"><input type="text" id="labMain" placeholder="العنوان الكبير" style="flex:1"><input type="text" id="labNew" placeholder="العنوان الفرعي" style="flex:1"><button class="btn solid" id="labAdd">إضافة موضوع</button></div>
     <details><summary>استيراد JSON (مواضيع + صور + شرح)</summary>
       <p>الصيغة:</p><p dir="ltr"><code>${e(SAMPLE)}</code></p>
       <label>١. اختر كل الصور<input type="file" id="labImportFiles" accept="image/*" multiple></label>
@@ -163,7 +202,7 @@ function showTopics(root, course, courseId, topics){
   root.querySelector('#labImport').onclick = () => importJson(root, courseId, topics);
   const act = async fn => { try{ await fn(); render(); }catch(err){ alert(err.message); } };
   root.querySelector('#labAdd').onclick = () => {
-    const title = root.querySelector('#labNew').value.trim();
+    const title = [root.querySelector('#labMain').value.trim(), root.querySelector('#labNew').value.trim()].filter(Boolean).join(' :: ');
     if(title) act(async () => must(await supabaseClient.from('lab_topics').insert({ course_id: courseId, title })));
   };
   root.querySelector('#labCopy').onclick = () => prompt('رابط الطلاب:', location.origin + base);
@@ -179,20 +218,23 @@ function showTopics(root, course, courseId, topics){
   });
 }
 
-async function showTopic(root, course, topic, mine){
-  const imgs = must(await supabaseClient.from('lab_images').select('*').eq('topic_id', topic.id).order('position'));
+async function showTopic(root, course, chosen, mine){
+  const topic = chosen[0];
+  const order = chosen.map(t => t.id);
+  const imgs = must(await supabaseClient.from('lab_images').select('*').in('topic_id', order).order('position'))
+    .sort((a, b) => order.indexOf(a.topic_id) - order.indexOf(b.topic_id) || a.position - b.position);
   const signed = imgs.length ? must(await supabaseClient.storage.from(BUCKET).createSignedUrls([...new Set(imgs.flatMap(i => [i.path, ...refs(i.caption)]))], 14400)) : [];
   if(mine !== run) return;
   const url = Object.fromEntries(signed.map(s => [s.path, s.signedUrl]));
   const who = state.session ? `${state.session.name} - ${state.session.phone || ''}` : 'MEDORA';
   const admin = isAdmin();
-  root.innerHTML = `${admin ? `<div class="breadcrumb"><a href="/lab/${encodeURIComponent(topic.course_id)}">→ كل المواضيع</a></div>` : ''}
-  <h2>${e(topic.title)} (${imgs.length})</h2>
+  root.innerHTML = `<div class="breadcrumb"><a href="/lab/${encodeURIComponent(topic.course_id)}">→ كل المواضيع</a></div>
+  <h2>${e(chosen.length > 1 ? (course ? course.title : 'صور اللاب') : topic.title)} (${imgs.length})</h2>
   ${admin ? `<button class="btn teal small" id="labCopyTopic">نسخ رابط هذا الموضوع</button><div class="lab-box"><label>ارفع الصور (اختر كل صور الموضوع مرة وحدة)<input type="file" id="labFiles" accept="image/*" multiple></label><span id="labStatus"></span>
     <details><summary>لصق الشروحات من Excel</summary><p>سطر لكل صورة: اسم الملف ثم Tab ثم الشرح (انسخ عمودين من Excel)</p><textarea id="labBulk" rows="6"></textarea><button class="btn teal small" id="labBulkSave">حفظ الشروحات</button></details>
     <details><summary>استيراد الشرح من ملف JSON</summary><p>رقم n بالملف هو رقم الصورة بالصفحة. الشرح الموجود لنفس الرقم بينستبدل.</p><input type="file" id="labJson" accept=".json,application/json"></details></div>`
   : `<button class="btn teal" id="labQuiz">${quiz ? 'إظهار الشرح' : '🧠 اختبر حالك'}</button>`}
-  ${imgs.map(i => `<div class="lab-box lab-fig" data-id="${i.id}"><small>صورة ${i.position}${admin ? ' · ' + e(i.file_name) : ''}</small>
+  ${imgs.map((i, n) => `${chosen.length > 1 && (!n || imgs[n - 1].topic_id !== i.topic_id) ? `<h3 style="margin-top:28px">${e(chosen.find(t => t.id === i.topic_id).title.replace('::', '—'))}</h3>` : ''}<div class="lab-box lab-fig" data-id="${i.id}"><small>صورة ${i.position}${admin ? ' · ' + e(i.file_name) : ''}</small>
     <div style="position:relative"><img loading="lazy" draggable="false" src="${e(url[i.path])}" alt=""><div class="lab-wm">${e(who)}</div></div>
     ${admin ? `<textarea rows="5" placeholder="شرح الصورة">${e(i.caption)}</textarea><label>أضف صورة للشرح<input type="file" class="lab-extra" accept="image/*"></label><details><summary>معاينة الشرح</summary>${capHtml(i.caption, url)}</details><div class="lab-row"><span class="lab-saved"></span><button class="btn danger">حذف الصورة</button></div>`
     : `${quiz ? '<button class="btn small lab-reveal">إظهار الجواب</button>' : ''}<div class="lab-cap ${quiz ? 'hidden' : ''}">${capHtml(i.caption, url)}</div>`}
