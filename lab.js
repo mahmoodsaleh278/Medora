@@ -44,20 +44,88 @@ window.bindLabEvents = async function(route){
   }
 };
 
+const picker = id => `<label>المادة<select id="labCourse"><option value="">— اختر المادة —</option>${state.courses.map(c =>
+  `<option value="${e(c.id)}" ${c.id === id ? 'selected' : ''}>${e(c.title)} — ${e(c.university)}</option>`).join('')}</select></label>`;
+const bindPicker = root => root.querySelector('#labCourse').onchange = ev =>
+  navigate(ev.target.value ? `lab/${encodeURIComponent(ev.target.value)}` : 'lab');
+const SAMPLE = '[{"title":"العنوان","images":[{"file":"1.jpg","caption":"الشرح"}]}]';
+const fileKey = s => String(s).trim().toLowerCase().replace(/\.[a-z0-9]+$/, '');
+
+/* استيراد JSON + صور: بيعمل المواضيع حسب العناوين ويوزّع الصور والشرح عليها */
+async function importJson(root, courseId, topics){
+  const btn = root.querySelector('#labImport'), status = root.querySelector('#labImportStatus');
+  try{
+    const jsonFile = root.querySelector('#labJsonFile').files[0];
+    const text = (jsonFile ? await jsonFile.text() : root.querySelector('#labJsonText').value)
+      .trim().replace(/^```(json)?|```$/g, '');
+    if(!text) throw new Error('الصق نص JSON أو اختر ملف');
+    const data = JSON.parse(text);
+    const list = Array.isArray(data) ? data : data.topics;
+    if(!Array.isArray(list) || list.some(t => !String(t.title || '').trim() || !Array.isArray(t.images)))
+      throw new Error('كل عنصر لازم يكون فيه title و images');
+    const files = [...root.querySelector('#labImportFiles').files];
+    const byName = new Map(files.map(f => [fileKey(f.name), f]));
+    const missing = [], used = new Set();
+    const plan = list.map(t => ({ title: String(t.title).trim(), images: t.images.flatMap(x => {
+      const file = byName.get(fileKey(x.file));
+      if(!file){ missing.push(x.file); return []; }
+      used.add(file);
+      return [{ file, caption: String(x.caption || '') }];
+    }) }));
+    const unused = files.filter(f => !used.has(f)).map(f => f.name);
+    if(!confirm(`${plan.map(t => `• ${t.title}: ${t.images.length} صورة`).join('\n')}`
+      + (missing.length ? `\n\nصور مذكورة بالـ JSON وما اخترتها: ${missing.join('، ')}` : '')
+      + (unused.length ? `\n\nصور اخترتها ومش مذكورة: ${unused.join('، ')}` : '') + '\n\nمتابعة؟')) return;
+    btn.disabled = true;
+    const failed = [];
+    for(const t of plan){
+      let topic = topics.find(x => x.title.trim() === t.title);
+      if(!topic){
+        topic = must(await supabaseClient.from('lab_topics').insert({ course_id: courseId, title: t.title }).select().single());
+        topics.push(topic);
+      }
+      const old = must(await supabaseClient.from('lab_images').select('file_name,position').eq('topic_id', topic.id));
+      const have = new Set(old.map(i => i.file_name));
+      let pos = old.reduce((m, i) => Math.max(m, i.position), 0);
+      for(const { file, caption } of t.images){
+        if(have.has(file.name)) continue;
+        status.textContent = `${t.title}: جارِ رفع ${file.name}... لا تسكر الصفحة`;
+        try{
+          const blob = await compress(file);
+          const path = `${topic.id}/${crypto.randomUUID()}.${blob.type.split('/')[1]}`;
+          must(await supabaseClient.storage.from(BUCKET).upload(path, blob, { contentType: blob.type }));
+          must(await supabaseClient.from('lab_images').insert({ topic_id: topic.id, path, file_name: file.name, position: ++pos, caption }));
+          have.add(file.name);
+        }catch(err){ console.error(err); failed.push(file.name); }
+      }
+    }
+    alert(failed.length ? 'ما انرفعت: ' + failed.join('، ') : 'تم الاستيراد ✓');
+    render();
+  }catch(err){ alert('تعذّر الاستيراد: ' + err.message); }
+  finally{ btn.disabled = false; status.textContent = ''; }
+}
+
 function showCourses(root){
   if(!isAdmin()){
     root.innerHTML = '<div class="empty-state"><h3>الصفحة غير متاحة</h3><p>افتح صور اللاب من الرابط اللي وصلك.</p></div>';
     return;
   }
-  root.innerHTML = `<h2>🔬 صور اللاب</h2><div class="lab-list">${state.courses.map(c =>
-    `<a class="lab-box" href="/lab/${encodeURIComponent(c.id)}"><b>${e(c.title)}</b><span>${e(c.university)}</span></a>`).join('')}</div>`;
+  root.innerHTML = `<h2>🔬 صور اللاب</h2><div class="lab-box">${picker('')}</div>`;
+  bindPicker(root);
 }
 
 function showTopics(root, course, courseId, topics){
   const open = t => t.is_free || isAdmin() || isEnrolled(courseId);
   const base = `/lab/${encodeURIComponent(courseId)}`;
   root.innerHTML = `<h2>🔬 ${e(course ? course.title : 'صور اللاب')}</h2>
-  ${isAdmin() ? `<div class="lab-box"><div class="lab-row"><input type="text" id="labNew" placeholder="اسم الموضوع الجديد" style="flex:1"><button class="btn solid" id="labAdd">إضافة موضوع</button></div>
+  ${isAdmin() ? `<div class="lab-box">${picker(courseId)}
+    <div class="lab-row"><input type="text" id="labNew" placeholder="اسم الموضوع الجديد" style="flex:1"><button class="btn solid" id="labAdd">إضافة موضوع</button></div>
+    <details><summary>استيراد JSON (مواضيع + صور + شرح)</summary>
+      <p>الصيغة:</p><p dir="ltr"><code>${e(SAMPLE)}</code></p>
+      <label>١. اختر كل الصور<input type="file" id="labImportFiles" accept="image/*" multiple></label>
+      <label>٢. ملف JSON<input type="file" id="labJsonFile" accept=".json,application/json"></label>
+      <textarea id="labJsonText" rows="7" dir="ltr" placeholder="أو الصق نص JSON هون"></textarea>
+      <button class="btn teal solid" id="labImport">استيراد</button> <span id="labImportStatus"></span></details>
     <button class="btn teal small" id="labCopy">نسخ رابط الطلاب</button></div>` : ''}
   <div class="lab-list">${topics.map(t => `<div class="lab-box">
     <b>${open(t) ? '' : '🔒 '}${e(t.title)}</b>${t.is_free ? '<span class="lecture-tier-tag">مجاني</span>' : ''}
@@ -66,6 +134,8 @@ function showTopics(root, course, courseId, topics){
     ${isAdmin() ? `<div class="lab-row"><label><input type="checkbox" data-free="${t.id}" ${t.is_free ? 'checked' : ''}> مجاني</label><button class="btn danger" data-del="${t.id}">حذف</button></div>` : ''}
   </div>`).join('') || '<div class="empty-state">لا توجد مواضيع بعد</div>'}</div>`;
   if(!isAdmin()) return;
+  bindPicker(root);
+  root.querySelector('#labImport').onclick = () => importJson(root, courseId, topics);
   const act = async fn => { try{ await fn(); render(); }catch(err){ alert(err.message); } };
   root.querySelector('#labAdd').onclick = () => {
     const title = root.querySelector('#labNew').value.trim();
