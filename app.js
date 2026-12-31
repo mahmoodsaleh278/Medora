@@ -10482,6 +10482,12 @@ function bindRecallAdminEvents(){
 }
 
 async function render(){
+  // صور اللاب: بعد تسجيل الدخول نرجّع الطالب للرابط اللي فتحه
+  const labReturn = sessionStorage.getItem('labReturn');
+  if(labReturn && state.session){
+    sessionStorage.removeItem('labReturn');
+    if(!location.pathname.startsWith('/lab')) history.replaceState(null, '', '/' + labReturn);
+  }
   if(!state.loaded){
     document.getElementById('app').innerHTML = `<div style="min-height:80vh; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px;"><span class="loading-dot"></span> جارِ التحميل...</div>`;
     return;
