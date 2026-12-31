@@ -1,345 +1,175 @@
-/* MEDORA — صور اللاب: /lab  ثم /lab/<courseId>  ثم /lab/<courseId>/<topicId> */
-(function(){
-const css = `.lab-wrap{max-width:900px;margin:0 auto;padding:32px 16px}
-.lab-list{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));margin-top:18px}
-.lab-box{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
-.lab-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.lab-fig{position:relative;margin-top:18px;user-select:none}
-.lab-fig img{width:100%;min-height:200px;object-fit:contain;border-radius:10px;cursor:zoom-in;-webkit-touch-callout:none}
-.lab-wm{position:absolute;top:40%;left:0;right:0;text-align:center;transform:rotate(-20deg);pointer-events:none;color:rgba(255,255,255,.4);text-shadow:0 0 3px rgba(0,0,0,.5);font-weight:800}
-.lab-cap{white-space:pre-wrap}
-.lab-cap table{border-collapse:collapse;width:100%;white-space:normal}.lab-cap td{border:1px solid var(--border);padding:6px 10px}
-.lab-wrap textarea,.lab-wrap input[type=text],.lab-wrap select{width:100%;padding:10px;border:1.5px solid var(--border);border-radius:10px;font-family:inherit;background:var(--card);color:var(--text)}
-.lab-zoom{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.94);overflow:auto;display:flex;cursor:zoom-out}
-.lab-zoom img{margin:auto;max-width:100%;max-height:100%}`;
-document.head.insertAdjacentHTML('beforeend', `<style>${css}</style>`);
-
-const BUCKET = 'lab';
-const e = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const isAdmin = () => !!(state.session && state.session.type === 'admin');
-const parts = route => route.split('?')[0].split('/').map(decodeURIComponent);
-const must = r => { if(r.error) throw r.error; return r.data; };
-let quiz = false, run = 0;
-/* نص عادي، والأسطر اللي بتبدأ وبتنتهي بـ | بتصير جدول */
-const fmt = text => e(text).replace(/(^\|.*\|[ \t\r]*(\n|$))+/gm, block => '<table>' + block.trim().split('\n')
-  .filter(l => !/^[|\s:-]+$/.test(l))
-  .map(l => '<tr>' + l.trim().slice(1, -1).split('|').map(c => `<td>${c.trim()}</td>`).join('') + '</tr>').join('') + '</table>');
-
-/* الشرح العربي بينحفظ بنفس حقل caption بعد سطر [AR]، فما بدنا تعديل على قاعدة البيانات */
-/* صور داخل الشرح: سطر بالشكل [img:المسار] */
-const IMG_TAG = /\[img:([^\]\n]+)\]/g;
-const refs = text => [...String(text || '').matchAll(IMG_TAG)].map(m => m[1].trim());
-async function uploadImg(topicId, file){
-  const blob = await compress(file);
-  const path = `${topicId}/${crypto.randomUUID()}.${blob.type.split('/')[1]}`;
-  must(await supabaseClient.storage.from(BUCKET).upload(path, blob, { contentType: blob.type }));
-  return path;
-}
-const joinCap = x => String(x.caption || '') + (x.caption_ar ? `\n[AR]\n${x.caption_ar}` : '');
-const capHtml = (text, url) => {
-  const rich = t => fmt(t).replace(IMG_TAG, (m, path) => url[path.trim()] ? `<img loading="lazy" draggable="false" src="${e(url[path.trim()])}" alt="">` : '');
-  const [en, ...rest] = String(text || '').split('[AR]');
-  const ar = rest.join('[AR]').trim();
-  return `<div dir="auto">${rich(en.trim())}</div>` + (ar ? `<details><summary class="btn small">اشرحلي بالعربي</summary><div dir="rtl">${rich(ar)}</div></details>` : '');
-};
-
-window.pageLab = () => `<div class="lab-wrap" id="labRoot"><span class="loading-dot"></span> جارِ التحميل...</div>`;
-
-window.bindLabEvents = async function(route){
-  const root = document.getElementById('labRoot'), mine = ++run;
-  const [, courseId, topicId] = parts(route);
-  if(!state.session){
-    if(courseId) sessionStorage.setItem('labReturn', route);
-    root.innerHTML = '<div class="empty-state"><h3>سجّل دخولك أولاً</h3><p>صور اللاب متاحة للمسجّلين فقط.</p><a class="btn solid" href="/login">تسجيل الدخول</a></div>';
-    return;
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" translate="no" class="notranslate">
+<head>
+<script>
+/* ====== GitHub Pages SPA redirect decoder ======
+   404.html بيحوّل أي رابط مباشر مثل /courses إلى:
+   /?/courses  (لأن GitHub Pages ما بيقدر يعمل rewrite على مستوى السيرفر).
+   هالسكربت لازم يشتغل قبل أي راوتر آخر: يقرأ الشكل /?/courses ويرجّعه
+   لمساره الطبيعي /courses عبر history.replaceState بدون أي فلاش أو تحميل صفحة إضافية. */
+(function(l){
+  if(l.search && l.search[1] === '/'){
+    var decoded = l.search.slice(1).split('&').map(function(s){ return s.replace(/~and~/g, '&'); }).join('?');
+    window.history.replaceState(null, null, l.pathname.slice(0, -1) + decoded + l.hash);
   }
-  try{
-    if(!courseId) return showCourses(root);
-    const course = state.courses.find(c => c.id === courseId);
-    const topics = must(await supabaseClient.from('lab_topics').select('*').eq('course_id', courseId).order('created_at'));
-    if(mine !== run) return;
-    const ids = (topicId || '').split(',');
-    const chosen = topics.filter(t => ids.includes(t.id) && (t.is_free || isAdmin() || isEnrolled(courseId)));
-    if(chosen.length) await showTopic(root, course, chosen, mine);
-    else if(!isAdmin()) await showStudentList(root, course, courseId, topics, mine);
-    else showTopics(root, course, courseId, topics);
-  }catch(err){
-    console.error(err);
-    root.innerHTML = `<div class="empty-state"><h3>تعذّر التحميل</h3><p>${e(err.message)}</p></div>`;
-  }
-};
-
-const picker = id => `<label>المادة<select id="labCourse"><option value="">— اختر المادة —</option>${state.courses.map(c =>
-  `<option value="${e(c.id)}" ${c.id === id ? 'selected' : ''}>${e(c.title)} — ${e(c.university)}</option>`).join('')}</select></label>`;
-const bindPicker = root => root.querySelector('#labCourse').onchange = ev =>
-  navigate(ev.target.value ? `lab/${encodeURIComponent(ev.target.value)}` : 'lab');
-const SAMPLE = '[{"title":"العنوان الكبير","subtitle":"العنوان الفرعي","images":[{"file":"1.jpg","caption":"English","caption_ar":"شرح مختصر"}]}]';
-const fileKey = s => String(s).trim().toLowerCase().replace(/\.[a-z0-9]+$/, '');
-
-/* استيراد JSON + صور: بيعمل المواضيع حسب العناوين ويوزّع الصور والشرح عليها */
-async function importJson(root, courseId, topics){
-  const btn = root.querySelector('#labImport'), status = root.querySelector('#labImportStatus');
-  try{
-    const jsonFile = root.querySelector('#labJsonFile').files[0];
-    const text = (jsonFile ? await jsonFile.text() : root.querySelector('#labJsonText').value)
-      .trim().replace(/^```(json)?|```$/g, '');
-    if(!text) throw new Error('الصق نص JSON أو اختر ملف');
-    const data = JSON.parse(text);
-    const list = Array.isArray(data) ? data : data.topics;
-    if(!Array.isArray(list) || list.some(t => !String(t.title || '').trim() || !Array.isArray(t.images)))
-      throw new Error('كل عنصر لازم يكون فيه title و images');
-    const files = [...root.querySelector('#labImportFiles').files];
-    const byName = new Map(files.map(f => [fileKey(f.name), f]));
-    const missing = [], used = new Set();
-    const plan = list.map(t => ({ title: [t.title, t.subtitle].map(v => String(v || '').trim()).filter(Boolean).join(' :: '), images: t.images.flatMap(x => {
-      const file = byName.get(fileKey(x.file));
-      if(!file){ missing.push(x.file); return []; }
-      used.add(file);
-      for(const name of refs(x.caption + '\n' + (x.caption_ar || ''))){
-        const extra = byName.get(fileKey(name));
-        if(extra) used.add(extra); else missing.push(name);
-      }
-      return [{ file, caption: joinCap(x) }];
-    }) }));
-    const unused = files.filter(f => !used.has(f)).map(f => f.name);
-    if(!confirm(`${plan.map(t => `• ${t.title}: ${t.images.length} صورة`).join('\n')}`
-      + (missing.length ? `\n\nصور مذكورة بالـ JSON وما اخترتها: ${missing.join('، ')}` : '')
-      + (unused.length ? `\n\nصور اخترتها ومش مذكورة: ${unused.join('، ')}` : '') + '\n\nمتابعة؟')) return;
-    btn.disabled = true;
-    const failed = [];
-    for(const t of plan){
-      let topic = topics.find(x => x.title.trim() === t.title);
-      if(!topic){
-        topic = must(await supabaseClient.from('lab_topics').insert({ course_id: courseId, title: t.title }).select().single());
-        topics.push(topic);
-      }
-      const old = must(await supabaseClient.from('lab_images').select('file_name,position').eq('topic_id', topic.id));
-      const have = new Set(old.map(i => i.file_name));
-      let pos = old.reduce((m, i) => Math.max(m, i.position), 0);
-      for(const { file, caption } of t.images){
-        if(have.has(file.name)) continue;
-        status.textContent = `${t.title}: جارِ رفع ${file.name}... لا تسكر الصفحة`;
-        try{
-          const path = await uploadImg(topic.id, file);
-          let text = caption;
-          for(const name of refs(caption)){
-            const extra = byName.get(fileKey(name));
-            if(extra) text = text.replace(`[img:${name}]`, `[img:${await uploadImg(topic.id, extra)}]`);
-          }
-          must(await supabaseClient.from('lab_images').insert({ topic_id: topic.id, path, file_name: file.name, position: ++pos, caption: text }));
-          have.add(file.name);
-        }catch(err){ console.error(err); failed.push(file.name); }
-      }
-    }
-    alert(failed.length ? 'ما انرفعت: ' + failed.join('، ') : 'تم الاستيراد ✓');
-    render();
-  }catch(err){ alert('تعذّر الاستيراد: ' + err.message); }
-  finally{ btn.disabled = false; status.textContent = ''; }
+})(window.location);
+</script>
+<meta charset="UTF-8">
+<!-- يخلي أي مسار نسبي بالصفحة (styles.css, app.js, ...) يترجم دايمًا من جذر
+     الموقع بغض النظر عن المسار الحالي (مثلاً /courses)، عشان ما تنكسر
+     الملفات عند عمل Refresh على مسار داخلي -->
+<base href="/">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="google" content="notranslate">
+<meta http-equiv="Content-Language" content="ar">
+<title>MEDORA | أكاديمية طلاب التخصصات الطبية في الأردن</title>
+<!-- ====== وسوم SEO/Meta الأساسية — يتم تحديثها ديناميكيًا عند كل تنقّل عبر updateSeoMeta() بدل React Helmet ====== -->
+<meta id="metaDescription" name="description" content="منصة MEDORA (أكاديمية) لطلاب التخصصات الطبية في الأردن — تمريض، طب أسنان: شرح، دورات، محاضرات، ملخصات، وبنك أسئلة تفاعلي لكل الجامعات.">
+<meta id="metaRobots" name="robots" content="index,follow">
+<link id="metaCanonical" rel="canonical" href="">
+<meta id="metaOgTitle" property="og:title" content="MEDORA | أكاديمية طلاب التخصصات الطبية في الأردن">
+<meta id="metaOgDescription" property="og:description" content="منصة MEDORA (أكاديمية) لطلاب التخصصات الطبية في الأردن — تمريض، طب أسنان: شرح، دورات، محاضرات، ملخصات، وبنك أسئلة تفاعلي لكل الجامعات.">
+<meta id="metaOgUrl" property="og:url" content="">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ar_AR">
+<meta id="metaOgImage" property="og:image" content="/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta id="metaTwitterTitle" name="twitter:title" content="MEDORA | أكاديمية طلاب التخصصات الطبية في الأردن">
+<meta id="metaTwitterDescription" name="twitter:description" content="منصة MEDORA (أكاديمية) لطلاب التخصصات الطبية في الأردن — تمريض، طب أسنان: شرح، دورات، محاضرات، ملخصات، وبنك أسئلة تفاعلي لكل الجامعات.">
+<meta id="metaTwitterImage" name="twitter:image" content="/og-image.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<!-- ====== بيانات هيكلية Schema.org — تساعد غوغل يفهم هوية المنصة بدقة (الاسم، النوع، الموقع الجغرافي، حسابات التواصل) ====== -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "EducationalOrganization",
+  "name": "MEDORA",
+  "alternateName": ["ميدورا", "MEDORA Academy", "أكاديمية ميدورا"],
+  "description": "منصة MEDORA (أكاديمية) تعليمية أردنية لطلاب التخصصات الطبية — تمريض وطب أسنان: شرح، دورات، محاضرات، ملخصات، وبنك أسئلة تفاعلي لكل الجامعات.",
+  "url": "https://www.medora-academy.com",
+  "logo": "https://mihbguavqplpwaabwbbu.supabase.co/storage/v1/object/public/assets/logo-medora.jpg",
+  "image": "https://www.medora-academy.com/og-image.jpg",
+  "address": {
+    "@type": "PostalAddress",
+    "addressCountry": "JO"
+  },
+  "areaServed": "JO",
+  "sameAs": [
+    "https://web.facebook.com/profile.php?id=61591931514506&locale=ar_AR",
+    "https://www.youtube.com/@MEDORA_Academy",
+    "https://www.instagram.com/medora___academy",
+    "https://t.me/MEDORACADEMY",
+    "https://wa.me/962781492144"
+  ]
 }
+</script>
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://mihbguavqplpwaabwbbu.supabase.co">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700;800&family=Aref+Ruqaa:wght@700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- ملاحظة: xlsx.js / html2pdf.js / tus.min.js انشالت من هون — كانت تتحمّل إجباريًا
+     لكل زائر رغم إنها تُستخدم فقط بلحظات محددة بلوحة التحكم (تصدير/استيراد إكسيل،
+     تصدير PDF، رفع فيديو). هلأ بتتحمّل تلقائيًا وكسوليًا من app.js فقط أول مرة
+     تُستخدم فعليًا (عبر ensureXlsxLib/ensureHtml2PdfLib/ensureTusLib)، فيخف حجم
+     أول تحميل بشكل ملموس لكل الطلاب اللي أصلاً ما بيستخدموها. -->
+<link rel="stylesheet" href="/styles.css?v=10">
+</head>
+<body class="notranslate" translate="no">
 
-function showCourses(root){
-  if(!isAdmin()){
-    root.innerHTML = '<div class="empty-state"><h3>الصفحة غير متاحة</h3><p>افتح صور اللاب من الرابط اللي وصلك.</p></div>';
-    return;
-  }
-  root.innerHTML = `<h2>🔬 صور اللاب</h2><div class="lab-box">${picker('')}</div>`;
-  bindPicker(root);
-}
+<header>
+  <div class="nav-wrap">
+    <div class="brand">
+      <img src="https://mihbguavqplpwaabwbbu.supabase.co/storage/v1/object/public/assets/logo-medora.jpg" alt="MEDORA logo">
+      <span class="wordmark">MED<span>O</span>RA</span>
+    </div>
+    <button class="mobile-toggle" id="mobileToggle" aria-label="فتح القائمة">☰</button>
+    <nav class="links" id="navLinks">
+      <a href="/home" data-route="home">الصفحة الرئيسية</a>
+      <a href="/courses" data-route="courses">الدورات</a>
+      <a href="/bank" data-route="bank" id="navBankLink">بنك الأسئلة</a>
+      <a href="/store" data-route="store" id="navStoreLink" class="hidden">🛍️ MEDIX STORE</a>
+      <a href="/lab" data-route="lab" id="navLabLink" class="hidden">🔬 صور اللاب</a>
+      <a href="/about" data-route="about">من نحن</a>
+      <a href="/contact" data-route="contact">تواصل معنا</a>
+      <a href="/my-courses" data-route="my-courses" id="navMyCoursesLink" class="hidden">دوراتي</a>
+      <a href="/my-courses" data-route="my-courses" id="navMyTeachCoursesLink" class="hidden">موادي</a>
+      <a href="/student-space" data-route="student-space" id="navStudentSpaceLink" class="hidden">مساحة الطالب</a>
+      <a href="/admin-analytics" data-route="admin-analytics" id="navAnalyticsLink" class="hidden">📊 التحليلات</a>
+      <a href="/admin-coupons" data-route="admin-coupons" id="navCouponsLink" class="hidden">🎟️ الكوبونات</a>
+      <a href="/admin-exams" data-route="admin-exams" id="navExamsLink" class="hidden">📝 الاختبارات</a>
+      <a href="/login" data-route="login" id="navLoginLink">تسجيل الدخول</a>
+    </nav>
+    <div class="nav-actions">
+      <div class="notif-wrap">
+        <button class="icon-toggle" id="notifBtn" aria-label="مركز الإشعارات" title="مركز الإشعارات">🔔<span class="notif-badge" id="notifBadge"></span></button>
+        <div class="notif-panel" id="notifPanel">
+          <div class="notif-panel-title">الإشعارات</div>
+          <div id="notifDynamicList"></div>
+        </div>
+      </div>
+      <button class="icon-toggle" id="themeToggleBtn" aria-label="تبديل الوضع الليلي" title="الوضع الليلي">🌙</button>
+      <div class="nav-cta" id="navUserArea"></div>
+    </div>
+  </div>
+</header>
 
-/* "العنوان الكبير :: العنوان الفرعي" */
-const splitTitle = title => { const [main, ...sub] = String(title).split('::'); return [main.trim(), sub.join('::').trim() || main.trim()]; };
+<div id="adminBannerWrap"></div>
 
-async function showStudentList(root, course, courseId, topics, mine){
-  const count = {};
-  for(let from = 0; topics.length; from += 1000){
-    const rows = must(await supabaseClient.from('lab_images').select('topic_id').in('topic_id', topics.map(t => t.id)).order('id').range(from, from + 999));
-    rows.forEach(r => count[r.topic_id] = (count[r.topic_id] || 0) + 1);
-    if(rows.length < 1000) break;
-  }
-  if(mine !== run) return;
-  const groups = new Map();
-  topics.forEach(t => { const [main, sub] = splitTitle(t.title); if(!groups.has(main)) groups.set(main, []); groups.get(main).push({ ...t, sub }); });
-  const open = t => t.is_free || isEnrolled(courseId);
-  root.innerHTML = `<h2>🔬 ${e(course ? course.title : 'صور اللاب')}</h2>
-  ${[...groups].map(([main, subs]) => `<details class="lab-box" style="display:block;margin-top:12px">
-    <summary style="cursor:pointer"><b>${e(main)}</b> — ${subs.reduce((n, t) => n + (count[t.id] || 0), 0)} سلايد</summary>
-    <label style="display:block;margin-top:12px"><input type="checkbox" class="lab-all"> <b>تحديد الكل</b></label>
-    ${subs.map(t => `<label style="display:block;margin-top:8px"><input type="checkbox" class="lab-pick" value="${t.id}" ${open(t) ? '' : 'disabled'}> ${open(t) ? '' : '🔒 '}${e(t.sub)} (${count[t.id] || 0})</label>`).join('')}
-  </details>`).join('') || '<div class="empty-state">لا توجد مواضيع بعد</div>'}
-  ${topics.some(t => !open(t)) ? `<p><a href="/course/${encodeURIComponent(courseId)}">🔒 سجّل بالمادة لفتح المقفول</a></p>` : ''}
-  <button class="btn teal solid" id="labStart" style="margin-top:16px" disabled>ابدأ الدراسة</button>`;
-  const start = root.querySelector('#labStart');
-  const picked = () => [...root.querySelectorAll('.lab-pick:checked')].map(x => x.value);
-  root.onchange = ev => {
-    if(ev.target.classList.contains('lab-all'))
-      ev.target.closest('details').querySelectorAll('.lab-pick:not(:disabled)').forEach(x => x.checked = ev.target.checked);
-    start.disabled = !picked().length;
-  };
-  start.onclick = () => navigate(`lab/${encodeURIComponent(courseId)}/${picked().join(',')}`);
-}
+<main id="app"><div style="min-height:80vh; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px;"><span class="loading-dot"></span> جارِ التحميل...</div></main>
 
-function showTopics(root, course, courseId, topics){
-  const open = t => t.is_free || isAdmin() || isEnrolled(courseId);
-  const base = `/lab/${encodeURIComponent(courseId)}`;
-  root.innerHTML = `<h2>🔬 ${e(course ? course.title : 'صور اللاب')}</h2>
-  ${isAdmin() ? `<div class="lab-box">${picker(courseId)}
-    <div class="lab-row"><input type="text" id="labMain" placeholder="العنوان الكبير" style="flex:1"><input type="text" id="labNew" placeholder="العنوان الفرعي" style="flex:1"><button class="btn solid" id="labAdd">إضافة موضوع</button></div>
-    <details><summary>استيراد JSON (مواضيع + صور + شرح)</summary>
-      <p>الصيغة:</p><p dir="ltr"><code>${e(SAMPLE)}</code></p>
-      <label>١. اختر كل الصور<input type="file" id="labImportFiles" accept="image/*" multiple></label>
-      <label>٢. ملف JSON<input type="file" id="labJsonFile" accept=".json,application/json"></label>
-      <textarea id="labJsonText" rows="7" dir="ltr" placeholder="أو الصق نص JSON هون"></textarea>
-      <button class="btn teal solid" id="labImport">استيراد</button> <span id="labImportStatus"></span></details>
-    <button class="btn teal small" id="labCopy">نسخ رابط الطلاب</button></div>` : ''}
-  <div class="lab-list">${topics.map(t => `<div class="lab-box">
-    <b>${open(t) ? '' : '🔒 '}${e(t.title)}</b>${t.is_free ? '<span class="lecture-tier-tag">مجاني</span>' : ''}
-    ${open(t) ? `<a class="btn teal solid" href="${base}/${t.id}">${isAdmin() ? 'إدارة الصور' : 'ادرس'}</a>`
-      : `<a class="btn" href="/course/${encodeURIComponent(courseId)}">سجّل بالمادة</a>`}
-    ${isAdmin() ? `<div class="lab-row"><label><input type="checkbox" data-free="${t.id}" ${t.is_free ? 'checked' : ''}> مجاني</label><button class="btn danger" data-del="${t.id}">حذف</button></div>` : ''}
-  </div>`).join('') || '<div class="empty-state">لا توجد مواضيع بعد</div>'}</div>`;
-  if(!isAdmin()) return;
-  bindPicker(root);
-  root.querySelector('#labImport').onclick = () => importJson(root, courseId, topics);
-  const act = async fn => { try{ await fn(); render(); }catch(err){ alert(err.message); } };
-  root.querySelector('#labAdd').onclick = () => {
-    const title = [root.querySelector('#labMain').value.trim(), root.querySelector('#labNew').value.trim()].filter(Boolean).join(' :: ');
-    if(title) act(async () => must(await supabaseClient.from('lab_topics').insert({ course_id: courseId, title })));
-  };
-  root.querySelector('#labCopy').onclick = () => prompt('رابط الطلاب:', location.origin + base);
-  root.querySelectorAll('[data-free]').forEach(x => x.onchange = () =>
-    act(async () => must(await supabaseClient.from('lab_topics').update({ is_free: x.checked }).eq('id', x.dataset.free))));
-  root.querySelectorAll('[data-del]').forEach(x => x.onclick = () => {
-    if(!confirm('حذف الموضوع وكل صوره؟')) return;
-    act(async () => {
-      const imgs = must(await supabaseClient.from('lab_images').select('path,caption').eq('topic_id', x.dataset.del));
-      if(imgs.length) must(await supabaseClient.storage.from(BUCKET).remove(imgs.flatMap(i => [i.path, ...refs(i.caption)])));
-      must(await supabaseClient.from('lab_topics').delete().eq('id', x.dataset.del));
-    });
-  });
-}
+<footer>
+  <div class="footer-inner">
+    <div>
+      <div class="footer-brand">
+        <img src="https://mihbguavqplpwaabwbbu.supabase.co/storage/v1/object/public/assets/logo-medora.jpg" alt="MEDORA">
+        <span class="wordmark">MED<span>O</span>RA</span>
+      </div>
+      <p id="footerDescText" style="margin-top:14px; max-width:280px; font-size:13.5px;">منصة تعليمية متخصصة لطلاب التخصصات الطبية، تجمع الدورات، المحاضرات، وبنك الأسئلة في مكان واحد لدعم رحلتكم الأكاديمية.</p>
+      <div class="footer-social">
+        <a href="https://wa.me/962781492144" target="_blank" rel="noopener" class="social-ic wa" aria-label="واتساب" title="واتساب"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.9c0 1.77.46 3.5 1.34 5.02L2.05 22l5.2-1.36a9.94 9.94 0 0 0 4.78 1.22h.01c5.46 0 9.9-4.45 9.9-9.9 0-2.65-1.03-5.13-2.9-7C17.16 3.03 14.68 2 12.04 2m0 1.67c2.2 0 4.26.86 5.82 2.42a8.18 8.18 0 0 1 2.41 5.81c0 4.53-3.7 8.23-8.24 8.23a8.2 8.2 0 0 1-4.18-1.15l-.3-.17-3.09.81.82-3-.2-.32a8.15 8.15 0 0 1-1.25-4.4c0-4.53 3.7-8.23 8.21-8.23m-4.5 4.73c-.16 0-.42.06-.64.3-.22.24-.85.83-.85 2.02s.87 2.34 1 2.5c.12.17 1.7 2.69 4.19 3.7 2.32.9 2.32.6 2.74.56.42-.04 1.36-.55 1.55-1.09.19-.54.19-1 .13-1.09-.06-.1-.22-.15-.46-.27-.24-.12-1.4-.7-1.62-.77-.22-.08-.37-.12-.53.12s-.62.77-.75.93c-.14.15-.28.17-.52.05-.24-.12-1.01-.37-1.92-1.19-.71-.63-1.19-1.42-1.33-1.66-.14-.24-.02-.36.1-.48.11-.11.24-.28.37-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.53-1.3-.73-1.78-.19-.46-.39-.4-.53-.41z"/></svg></a>
+        <a href="https://web.facebook.com/profile.php?id=61591931514506&locale=ar_AR" target="_blank" rel="noopener" class="social-ic fb" aria-label="فيسبوك" title="فيسبوك"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.91h2.54V9.85c0-2.5 1.49-3.89 3.77-3.89 1.09 0 2.24.2 2.24.2v2.46h-1.26c-1.24 0-1.63.77-1.63 1.56v1.88h2.78l-.44 2.91h-2.34V22c4.78-.76 8.44-4.92 8.44-9.94z"/></svg></a>
+        <a href="https://www.youtube.com/@MEDORA_Academy" target="_blank" rel="noopener" class="social-ic yt" aria-label="يوتيوب" title="يوتيوب"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M23.5 6.2s-.23-1.64-.94-2.36c-.9-.94-1.9-.95-2.36-1C16.9 2.5 12 2.5 12 2.5h-.01s-4.9 0-8.19.34c-.46.05-1.46.06-2.36 1C.73 4.56.5 6.2.5 6.2S.25 8.14.25 10.07v1.75c0 1.93.25 3.87.25 3.87s.23 1.64.94 2.36c.9.94 2.08.91 2.6 1.01 1.89.18 8.06.35 8.06.35s4.9-.01 8.19-.35c.46-.05 1.46-.07 2.36-1 .71-.72.94-2.36.94-2.36s.25-1.93.25-3.87v-1.75c0-1.93-.25-3.87-.25-3.87zM9.75 14.9V7.98l6.5 3.46-6.5 3.46z"/></svg></a>
+        <a href="https://www.instagram.com/medora___academy" target="_blank" rel="noopener" class="social-ic ig" aria-label="انستغرام" title="انستغرام"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M7.8 2h8.4C19.4 2 22 4.6 22 7.8v8.4a5.8 5.8 0 0 1-5.8 5.8H7.8C4.6 22 2 19.4 2 16.2V7.8A5.8 5.8 0 0 1 7.8 2m-.2 2A3.6 3.6 0 0 0 4 7.6v8.8C4 18.39 5.61 20 7.6 20h8.8a3.6 3.6 0 0 0 3.6-3.6V7.6C20 5.61 18.39 4 16.4 4H7.6m9.65 1.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10m0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></a>
+        <a href="https://t.me/MEDORACADEMY" target="_blank" rel="noopener" class="social-ic tg" aria-label="تيليجرام" title="تيليجرام"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg></a>
+      </div>
+    </div>
+    <div class="footer-cols">
+      <div class="footer-col">
+        <h5>روابط سريعة</h5>
+        <a href="/courses">الدورات</a>
+        <a href="/bank" id="footerBankLink">بنك الأسئلة</a>
+        <a href="/library" id="footerLibraryLink" class="hidden">مكتبة التمريض</a>
+        <a href="/store" id="footerStoreLink" class="hidden">MEDIX STORE</a>
+        <a href="/about">من نحن</a>
+        <a href="/contact">تواصل معنا</a>
+        <a href="/privacy">سياسة الخصوصية</a>
+        <a href="/terms">الشروط والأحكام</a>
+      </div>
+      <div class="footer-col">
+        <h5>التخصصات</h5>
+        <p>التمريض</p>
+        <p>طب الأسنان</p>
+      </div>
+      <div class="footer-col">
+        <h5>الجامعات المستهدفة</h5>
+        <p>جامعة مؤتة</p>
+        <p>جامعة العلوم التطبيقية الخاصة</p>
+        <p>جامعة العلوم والتكنولوجيا الأردنية</p>
+        <p>جامعة البترا</p>
+      </div>
+    </div>
+  </div>
+  <div class="footer-bottom" id="footerCopyText">© 2027 MEDORA — جميع الحقوق محفوظة</div>
+</footer>
 
-async function showTopic(root, course, chosen, mine){
-  const topic = chosen[0];
-  const order = chosen.map(t => t.id);
-  const imgs = must(await supabaseClient.from('lab_images').select('*').in('topic_id', order).order('position'))
-    .sort((a, b) => order.indexOf(a.topic_id) - order.indexOf(b.topic_id) || a.position - b.position);
-  const signed = imgs.length ? must(await supabaseClient.storage.from(BUCKET).createSignedUrls([...new Set(imgs.flatMap(i => [i.path, ...refs(i.caption)]))], 14400)) : [];
-  if(mine !== run) return;
-  const url = Object.fromEntries(signed.map(s => [s.path, s.signedUrl]));
-  const who = state.session ? `${state.session.name} - ${state.session.phone || ''}` : 'MEDORA';
-  const admin = isAdmin();
-  root.innerHTML = `<div class="breadcrumb"><a href="/lab/${encodeURIComponent(topic.course_id)}">→ كل المواضيع</a></div>
-  <h2>${e(chosen.length > 1 ? (course ? course.title : 'صور اللاب') : topic.title)} (${imgs.length})</h2>
-  ${admin ? `<button class="btn teal small" id="labCopyTopic">نسخ رابط هذا الموضوع</button><div class="lab-box"><label>ارفع الصور (اختر كل صور الموضوع مرة وحدة)<input type="file" id="labFiles" accept="image/*" multiple></label><span id="labStatus"></span>
-    <details><summary>لصق الشروحات من Excel</summary><p>سطر لكل صورة: اسم الملف ثم Tab ثم الشرح (انسخ عمودين من Excel)</p><textarea id="labBulk" rows="6"></textarea><button class="btn teal small" id="labBulkSave">حفظ الشروحات</button></details>
-    <details><summary>استيراد الشرح من ملف JSON</summary><p>رقم n بالملف هو رقم الصورة بالصفحة. الشرح الموجود لنفس الرقم بينستبدل.</p><input type="file" id="labJson" accept=".json,application/json"></details></div>`
-  : `<button class="btn teal" id="labQuiz">${quiz ? 'إظهار الشرح' : '🧠 اختبر حالك'}</button>`}
-  ${imgs.map((i, n) => `${chosen.length > 1 && (!n || imgs[n - 1].topic_id !== i.topic_id) ? `<h3 style="margin-top:28px">${e(chosen.find(t => t.id === i.topic_id).title.replace('::', '—'))}</h3>` : ''}<div class="lab-box lab-fig" data-id="${i.id}"><small>صورة ${i.position}${admin ? ' · ' + e(i.file_name) : ''}</small>
-    <div style="position:relative"><img loading="lazy" draggable="false" src="${e(url[i.path])}" alt=""><div class="lab-wm">${e(who)}</div></div>
-    ${admin ? `<textarea rows="5" placeholder="شرح الصورة">${e(i.caption)}</textarea><label>أضف صورة للشرح<input type="file" class="lab-extra" accept="image/*"></label><details><summary>معاينة الشرح</summary>${capHtml(i.caption, url)}</details><div class="lab-row"><span class="lab-saved"></span><button class="btn danger">حذف الصورة</button></div>`
-    : `${quiz ? '<button class="btn small lab-reveal">إظهار الجواب</button>' : ''}<div class="lab-cap ${quiz ? 'hidden' : ''}">${capHtml(i.caption, url)}</div>`}
-  </div>`).join('')}`;
+<div id="modalRoot"></div>
 
-  root.querySelectorAll('.lab-fig img').forEach(img => {
-    img.oncontextmenu = ev => ev.preventDefault();
-    img.onclick = () => {
-      document.body.insertAdjacentHTML('beforeend', `<div class="lab-zoom"><img src="${e(img.src)}" alt=""><div class="lab-wm">${e(who)}</div></div>`);
-      const z = document.body.lastElementChild;
-      z.onclick = () => z.remove();
-      z.oncontextmenu = ev => ev.preventDefault();
-    };
-  });
-  if(!admin){
-    root.querySelector('#labQuiz').onclick = () => { quiz = !quiz; render(); };
-    root.querySelectorAll('.lab-reveal').forEach(b => b.onclick = () => { b.nextElementSibling.classList.remove('hidden'); b.remove(); });
-    return;
-  }
-  root.querySelector('#labCopyTopic').onclick = () =>
-    prompt('رابط الموضوع:', `${location.origin}/lab/${encodeURIComponent(topic.course_id)}/${topic.id}`);
-  const save = async (id, caption) => must(await supabaseClient.from('lab_images').update({ caption }).eq('id', id));
-  root.querySelectorAll('.lab-fig').forEach(fig => {
-    const img = imgs.find(i => i.id === fig.dataset.id), note = fig.querySelector('.lab-saved');
-    fig.querySelector('textarea').onchange = async ev => {
-      try{ await save(img.id, ev.target.value); img.caption = ev.target.value; note.textContent = '✓ انحفظ'; }
-      catch(err){ note.textContent = 'ما انحفظ: ' + err.message; }
-    };
-    fig.querySelector('.lab-extra').onchange = async ev => {
-      try{
-        note.textContent = 'جارِ الرفع...';
-        const tag = `[img:${await uploadImg(topic.id, ev.target.files[0])}]`;
-        const [en, ...ar] = fig.querySelector('textarea').value.split('[AR]');
-        await save(img.id, [`${en.trimEnd()}\n${tag}\n`, ...ar].join('[AR]'));
-        render();
-      }catch(err){ note.textContent = 'ما انرفعت: ' + err.message; }
-    };
-    fig.querySelector('.btn.danger').onclick = async () => {
-      if(!confirm('حذف الصورة؟')) return;
-      try{
-        must(await supabaseClient.storage.from(BUCKET).remove([img.path, ...refs(img.caption)]));
-        must(await supabaseClient.from('lab_images').delete().eq('id', img.id));
-        fig.remove();
-      }catch(err){ alert(err.message); }
-    };
-  });
-  root.querySelector('#labBulkSave').onclick = async () => {
-    const key = s => s.trim().toLowerCase().replace(/\.[a-z0-9]+$/, '');
-    let done = 0; const missed = [];
-    try{
-      for(const line of root.querySelector('#labBulk').value.split('\n').filter(l => l.trim())){
-        const [name, ...rest] = line.split('\t');
-        const img = imgs.find(i => key(i.file_name) === key(name));
-        if(!img || !rest.length){ missed.push(name); continue; }
-        await save(img.id, rest.join(' ').trim()); done++;
-      }
-      alert(`انحفظ ${done}` + (missed.length ? `\nما لقيت: ${missed.join('، ')}` : ''));
-      render();
-    }catch(err){ alert(err.message); }
-  };
-  root.querySelector('#labJson').onchange = async ev => {
-    try{
-      const items = JSON.parse(await ev.target.files[0].text());
-      if(!Array.isArray(items)) throw new Error('الملف لازم يكون قائمة [ ... ]');
-      const pairs = items.map(x => [imgs.find(i => i.position === x.n), x]);
-      const bad = pairs.filter(([img, x]) => !img || typeof x.caption !== 'string').map(([, x]) => x.n);
-      const good = pairs.filter(([img, x]) => img && typeof x.caption === 'string');
-      if(!confirm(`رح ينحفظ شرح ${good.length} صورة${bad.length ? `، وفي أرقام ما إلها صورة أو شرح: ${bad.join(', ')}` : ''}. متابعة؟`)) return;
-      for(const [img, x] of good) await save(img.id, joinCap(x));
-      render();
-    }catch(err){ alert('تعذّر الاستيراد: ' + err.message); }
-    finally{ ev.target.value = ''; }
-  };
-  root.querySelector('#labFiles').onchange = async ev => {
-    const input = ev.target, status = root.querySelector('#labStatus');
-    const files = [...input.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    let pos = imgs.reduce((m, i) => Math.max(m, i.position), 0);
-    const failed = [];
-    input.disabled = true;
-    for(const [n, file] of files.entries()){
-      status.textContent = `جارِ رفع ${n + 1} من ${files.length}... لا تسكر الصفحة`;
-      try{
-        const blob = await compress(file);
-        const path = `${topic.id}/${crypto.randomUUID()}.${blob.type.split('/')[1]}`;
-        must(await supabaseClient.storage.from(BUCKET).upload(path, blob, { contentType: blob.type }));
-        must(await supabaseClient.from('lab_images').insert({ topic_id: topic.id, path, file_name: file.name, position: ++pos }));
-      }catch(err){ console.error(err); failed.push(file.name); }
-    }
-    if(failed.length) alert('ما انرفعت: ' + failed.join('، '));
-    render();
-  };
-}
-
-/* تصغير لأقصى بعد 1600px قبل الرفع */
-async function compress(file){
-  const bmp = await createImageBitmap(file);
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-  const x = c.getContext('2d');
-  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-  x.drawImage(bmp, 0, 0, c.width, c.height);
-  const to = type => new Promise(res => c.toBlob(res, type, .82));
-  let out = await to('image/webp');
-  if(!out || out.type !== 'image/webp') out = await to('image/jpeg');
-  return out;
-}
-})();
+<script src="/lab.js?v=6" defer></script>
+<script src="/app.js?v=17" defer></script>
+</body>
+</html>
